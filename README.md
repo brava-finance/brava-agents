@@ -130,6 +130,16 @@ Each plugin adds the server at `https://mcp.brava.finance`. Sign in with OAuth t
 
 [`teams/`](teams/README.md) will hold a team of agents that run a treasury through Brava, one file per agent. It describes the shape; there are no agents in it yet.
 
+## Publishing a release
+
+The MCP Registry entry is published from this repository by GitHub Actions, never by hand.
+
+1. Change `version` in `server.json` (and, when the plugins changed, in `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json` and `gemini-extension.json`), and merge it to `main`.
+2. Tag that commit with the same version and push the tag: `git tag v1.0.1 && git push origin v1.0.1`.
+3. The **Publish to the MCP Registry** workflow checks that the tag matches `server.json`, downloads a pinned, signature-checked `mcp-publisher`, signs in with GitHub OIDC (the workflow's own token, so no stored secret) and publishes `server.json`.
+
+The registry accepts `io.github.brava-finance/*` only from this organisation: from this workflow, or from an owner of the organisation. Each version can be published once, so a fix needs a new version.
+
 ## What is in this repository
 
 | Path | What it is |
@@ -142,6 +152,7 @@ Each plugin adds the server at `https://mcp.brava.finance`. Sign in with OAuth t
 | `gemini-extension.json` | The Gemini CLI extension |
 | `skills/brava/` | The `brava` skill, generated from the server |
 | `scripts/sync-skill.mjs` | Regenerates `skills/brava/`, or checks it against the server |
+| `.github/workflows/` | The skill drift check and the MCP Registry publishing workflow |
 | `teams/` | The shape of a treasury team of agents |
 | `assets/` | The logo (a placeholder for now) |
 
