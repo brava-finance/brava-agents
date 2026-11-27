@@ -116,11 +116,11 @@ Use a plugin or the steps above, not both: each adds a server named `brava`.
 | App | How to install | What it reads |
 | --- | --- | --- |
 | Claude Code | `/plugin marketplace add brava-finance/brava-agents`, then `/plugin install brava@brava-agents` | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.mcp.json`, `skills/` |
-| Cursor | From the Cursor plugin marketplace, or from this repository | `.cursor-plugin/plugin.json`, `mcp.json`, `skills/` |
+| Cursor | From the Cursor plugin marketplace once Brava is listed there, or from this repository | `.cursor-plugin/plugin.json`, `mcp.json`, `skills/` |
 | Gemini CLI | `gemini extensions install https://github.com/brava-finance/brava-agents` | `gemini-extension.json`, `skills/` |
-| MCP Registry | Listed as `io.github.brava-finance/brava` | `server.json` |
+| MCP Registry | Published as `io.github.brava-finance/brava` | `server.json` |
 
-Each plugin adds the server at `https://mcp.brava.finance` and signs in with OAuth the first time the agent uses it.
+Each plugin adds the server at `https://mcp.brava.finance`. Sign in with OAuth the first time: your app asks you, or, in Claude Code, run `/mcp` and choose Brava.
 
 ## The brava skill
 

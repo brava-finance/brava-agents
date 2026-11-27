@@ -19,7 +19,7 @@ Add a remote MCP server with these values:
 | Transport | Streamable HTTP |
 | URL | `https://mcp.brava.finance` |
 
-For an app that reads an `mcp.json` file (Cursor, LM Studio, Kiro):
+For an app that reads an `mcp.json` file (Cursor, LM Studio, Kiro), merge this entry into the file; keep the servers already in it:
 
 ```json
 { "mcpServers": { "brava": { "url": "https://mcp.brava.finance" } } }
@@ -35,6 +35,12 @@ For Codex, run:
 
 ```bash
 codex mcp add brava --url https://mcp.brava.finance
+```
+
+For Gemini CLI, install the extension, which adds the server and the brava skill:
+
+```bash
+gemini extensions install https://github.com/brava-finance/brava-agents
 ```
 
 Other apps: the steps for each app are in the [README](README.md#setup-for-each-app).

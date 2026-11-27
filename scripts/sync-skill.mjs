@@ -11,11 +11,13 @@
 // How the check works. The server publishes a manifest (/mcp/skills/manifest.json) with one
 // digest per skill: the SHA-256 of the list `sha256sum` prints for its files (one line per file:
 // the file's hex SHA-256, two spaces, its path), SKILL.md first, then the reference files in the
-// order SKILL.md lists them. The script computes the same digest from the files on disk and
-// compares the two.
+// server's registry order. The manifest does not list the files, so the script takes them from
+// the reference list in SKILL.md (today in the same order) and refuses to write a copy whose
+// digest differs from the published one. --check computes the same digest from the files on
+// disk and compares the two.
 //
-// BRAVA_MCP_URL overrides the server address (default https://mcp.brava.finance). Needs Node 18
-// or later (global fetch); no dependencies.
+// BRAVA_MCP_URL overrides the server address (default https://mcp.brava.finance). Needs Node 20
+// or later (global fetch, recursive readdir); no dependencies.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 const SKILL_ID = 'brava';
 const SERVER = (process.env.BRAVA_MCP_URL ?? 'https://mcp.brava.finance').replace(/\/+$/, '');
 const MANIFEST_URL = `${SERVER}/mcp/skills/manifest.json`;
+const FETCH_TIMEOUT_MS = 30_000;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_DIR = path.join(REPO_ROOT, 'skills', SKILL_ID);
 
@@ -48,9 +51,17 @@ function skillDigest(files) {
 }
 
 async function fetchText(url) {
-  const response = await fetch(url, { headers: { Accept: 'text/markdown, application/json' } });
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { Accept: 'text/markdown, application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new Error(`could not reach ${url} (${error.message}); this is not drift, try again later`);
+  }
   if (!response.ok) {
-    throw new Error(`GET ${url} answered ${response.status}`);
+    throw new Error(`GET ${url} answered ${response.status}; this is not drift, try again later`);
   }
   return response.text();
 }
@@ -64,15 +75,15 @@ async function publishedEntry() {
   return entry;
 }
 
-/** Every .md file under the skill folder, as paths relative to it. */
+/** Every file under the skill folder, as paths relative to it. */
 function filesOnDisk() {
   if (!fs.existsSync(SKILL_DIR)) {
     return [];
   }
   return fs
     .readdirSync(SKILL_DIR, { recursive: true })
+    .filter((name) => fs.statSync(path.join(SKILL_DIR, name)).isFile())
     .map((name) => name.split(path.sep).join('/'))
-    .filter((name) => name.endsWith('.md'))
     .sort();
 }
 
