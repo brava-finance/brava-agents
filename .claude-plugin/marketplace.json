@@ -1,0 +1,15 @@
+{
+  "name": "brava-agents",
+  "description": "The Brava MCP connector and the brava skill for Claude Code.",
+  "owner": {
+    "name": "Brava",
+    "url": "https://brava.finance"
+  },
+  "plugins": [
+    {
+      "name": "brava",
+      "source": "./",
+      "description": "Brava is a DeFi app for yield on stablecoins on Ethereum, Base and Arbitrum. Your agent reads your workspaces, pools and history and prepares changes; you sign every change with your own wallet in Brava. The agent never moves money."
+    }
+  ]
+}

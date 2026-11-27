@@ -1,0 +1,28 @@
+name: Skill drift
+
+# skills/brava/ is a generated copy of the skill the Brava MCP server publishes.
+# This check fails when the copy no longer matches the published digest.
+# Fix it with `node scripts/sync-skill.mjs`, never by editing the copy.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare skills/brava with the published skill
+        run: node scripts/sync-skill.mjs --check

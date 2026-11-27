@@ -1,0 +1,150 @@
+# Brava for AI agents
+
+**Your agent reads and prepares. You sign every change with your own wallet in Brava. The agent never moves money.**
+
+Brava is a DeFi app for yield on stablecoins. Each workspace keeps its money in its own onchain account, owned by your wallet; its strategies spread that money across pools on Ethereum, Base and Arbitrum.
+
+The Brava MCP server lets an AI agent (Claude, ChatGPT, Cursor, Codex, Grok and others) read your workspaces, balances, pools and history, and write a change for you: an Allocate, a Redeem, a Withdraw, a Transfer or a Rebalance. The agent gives you a link. You open it in the app at <https://app.brava.finance>, review the change and sign it with your own wallet. Nothing moves until you sign.
+
+This repository holds the connector, the `brava` skill and the plugin files for the agent apps and directories that list MCP servers. It contains no server code.
+
+## Connect
+
+The server address is:
+
+```text
+https://mcp.brava.finance
+```
+
+Give your AI app this address, not the address of a web page about Brava.
+
+**Sign in.** Most apps sign in with OAuth: your app opens a Brava page in your browser and you click Allow. Nothing to copy, nothing to store.
+
+**Or use a key.** If your app cannot sign in with OAuth, create a personal key at <https://app.brava.finance/account/ai-agents/connect> and send it in the `X-Api-Key` header. The key's secret is shown once: save it in your app's settings, and never paste it into a chat.
+
+**Check the connection.** Ask your agent to call `brava_account` with `depth: 0`. It answers who you are signed in as and how this connection signs in, and reads no workspace or balance data.
+
+The full setup guide, written for agents, is at <https://mcp.brava.finance/skill>.
+
+## Setup for each app
+
+These steps are the ones the Brava app shows. Where a step says "Hand the person these clicks", you do the clicks yourself: an agent cannot do them for you.
+
+### Claude Desktop
+
+1. Hand the person these clicks; an agent cannot do them for them. Add a custom connector in Claude (claude.ai/customize/connectors), name it `Brava` and set its URL to `https://mcp.brava.finance`.
+2. Choose Connect.
+3. When Brava asks you to sign in, click Allow.
+4. Turn the Brava connector on in the current chat from the chat's tools menu.
+
+### claude.ai
+
+1. Hand the person these clicks; an agent cannot do them for them. Add a custom connector at claude.ai/customize/connectors, name it `Brava` and set its URL to `https://mcp.brava.finance`.
+2. Choose Connect.
+3. When Brava asks you to sign in, click Allow.
+4. Turn the Brava connector on in the current chat from the chat's tools menu.
+
+### ChatGPT
+
+Developer mode is required.
+
+1. Hand the person these clicks; an agent cannot do them for them. Turn on Developer mode in ChatGPT settings; it is required. On Business, Enterprise or Edu plans a workspace admin or owner may have to turn it on; if you cannot, ask your ChatGPT admin.
+2. Create an app named Brava with the URL `https://mcp.brava.finance` and choose to sign in.
+3. When Brava asks you to sign in, click Allow.
+4. Turn the Brava connector on in this chat from the chat's tools menu.
+
+### Cursor
+
+1. Add this to Cursor's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}` (the agent may do this itself).
+2. Confirm the install in Cursor, then click Connect.
+3. When Brava asks you to sign in, click Allow.
+
+This repository is also a Cursor plugin: it bundles the same server entry and the `brava` skill (see [Plugins](#plugins)).
+
+### Claude Code
+
+1. Run `claude mcp add --transport http brava https://mcp.brava.finance` in your terminal (the agent may run this itself).
+2. In Claude Code, run `/mcp` and choose Brava.
+3. When Brava asks you to sign in, click Allow.
+
+Or install the Claude Code plugin, which adds the server and the `brava` skill in one step (see [Plugins](#plugins)).
+
+### Codex
+
+1. Run `codex mcp add brava --url https://mcp.brava.finance` in your terminal to add Brava to Codex (the agent may run this itself).
+2. Codex opens a Brava page in your browser: click Allow.
+
+### Grok
+
+1. Copy the address and add it to Grok as a new connection. The address is `https://mcp.brava.finance`.
+2. Grok cannot sign in to Brava yet. Create a key and add it to Grok. Create the key at [https://app.brava.finance/account/ai-agents/connect](https://app.brava.finance/account/ai-agents/connect), and send it in the X-Api-Key header.
+
+### LM Studio
+
+If LM Studio can't sign in, use a key.
+
+1. Hand the person these clicks; an agent cannot do them for them. Open [lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D](lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D) to add Brava to LM Studio, or add it to LM Studio's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}`.
+2. When Brava asks you to sign in, click Allow.
+3. If LM Studio can't sign in, use a key: create one at [https://app.brava.finance/account/ai-agents/connect](https://app.brava.finance/account/ai-agents/connect) and send it in the X-Api-Key header.
+
+### Goose
+
+1. Hand the person these clicks; an agent cannot do them for them. Open [goose://extension?url=https%3A%2F%2Fmcp.brava.finance&type=streamable_http&id=brava&name=Brava&description=Your%20Brava%20portfolio](goose://extension?url=https%3A%2F%2Fmcp.brava.finance&type=streamable_http&id=brava&name=Brava&description=Your%20Brava%20portfolio) to add Brava to Goose, or add a Streamable HTTP extension named Brava with the URL `https://mcp.brava.finance`.
+2. When Brava asks you to sign in, click Allow.
+
+### Kiro
+
+1. Hand the person these clicks; an agent cannot do them for them. Open [https://kiro.dev/launch/mcp/add?name=brava&config=%7B%22url%22%3A%22https%3A%2F%2Fmcp.brava.finance%22%7D](https://kiro.dev/launch/mcp/add?name=brava&config=%7B%22url%22%3A%22https%3A%2F%2Fmcp.brava.finance%22%7D) to add Brava to Kiro, or add it to Kiro's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}`.
+2. When Brava asks you to sign in, click Allow.
+
+### Other apps
+
+If your app can't sign in, use a key.
+
+1. Copy the address and add it to your AI app as a new connection. The address is `https://mcp.brava.finance`.
+2. Choose to sign in. When Brava asks, click Allow.
+3. If your app can't sign in, use a key: create one at [https://app.brava.finance/account/ai-agents/connect](https://app.brava.finance/account/ai-agents/connect), add Brava with the address, and send your key in the X-Api-Key header.
+
+### Let your agent install Brava
+
+An agent that can edit its own configuration can follow [llms-install.md](llms-install.md).
+
+## Plugins
+
+Use a plugin or the steps above, not both: each adds a server named `brava`.
+
+| App | How to install | What it reads |
+| --- | --- | --- |
+| Claude Code | `/plugin marketplace add brava-finance/brava-agents`, then `/plugin install brava@brava-agents` | `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.mcp.json`, `skills/` |
+| Cursor | From the Cursor plugin marketplace, or from this repository | `.cursor-plugin/plugin.json`, `mcp.json`, `skills/` |
+| Gemini CLI | `gemini extensions install https://github.com/brava-finance/brava-agents` | `gemini-extension.json`, `skills/` |
+| MCP Registry | Listed as `io.github.brava-finance/brava` | `server.json` |
+
+Each plugin adds the server at `https://mcp.brava.finance` and signs in with OAuth the first time the agent uses it.
+
+## The brava skill
+
+[`skills/brava/`](skills/brava/SKILL.md) teaches an agent how to read Brava's answers, which tool to use for which question, and how to write a change for you to sign. Its source lives in the Brava MCP server, which also serves it at <https://mcp.brava.finance/mcp/skills/manifest.json>. The copy here is generated: see [skills/README.md](skills/README.md).
+
+## Agent teams
+
+[`teams/`](teams/README.md) will hold a team of agents that run a treasury through Brava, one file per agent. It describes the shape; there are no agents in it yet.
+
+## What is in this repository
+
+| Path | What it is |
+| --- | --- |
+| `README.md` | This page |
+| `llms-install.md` | Install steps an agent can follow on its own |
+| `server.json` | The entry for the official MCP Registry |
+| `.claude-plugin/`, `.mcp.json` | The Claude Code plugin and its marketplace |
+| `.cursor-plugin/`, `mcp.json` | The Cursor plugin |
+| `gemini-extension.json` | The Gemini CLI extension |
+| `skills/brava/` | The `brava` skill, generated from the server |
+| `scripts/sync-skill.mjs` | Regenerates `skills/brava/`, or checks it against the server |
+| `teams/` | The shape of a treasury team of agents |
+| `assets/` | The logo (a placeholder for now) |
+
+## License
+
+[MIT](LICENSE)
