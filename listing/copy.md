@@ -37,7 +37,7 @@ Your agent prepares; you sign every change with your own wallet in Brava. Read y
 ```
 **Characters: 169**
 
-Limits: Claude 200. Used by Claude, xAI and the plugin manifests' listings.
+Limits: Claude 200. Used by Claude and xAI.
 
 ## Registry description
 
@@ -68,13 +68,13 @@ With Brava connected, your AI agent can:
 What your agent cannot do:
 - It cannot move money. A prepared change is a draft with a link. You open the link in the Brava app, review the change and sign it with your own wallet. Nothing moves until you sign.
 - It cannot send money to anyone else. A withdrawal only goes to your own wallet.
-- It never sees your wallet's keys.
+- Brava never holds your wallet's keys.
 
 Sign in with OAuth: your AI app opens a Brava page and you click Allow. Apps that cannot sign in can use a personal key you create in Brava.
 
 Yields change and every pool carries risk. Brava shows where each number comes from and when it was read.
 ```
-**Characters: 1354**
+**Characters: 1358**
 
 Limits: Claude 2,000, OpenAI 4,000. Opens with the sentence every reviewer must read first.
 
@@ -90,8 +90,8 @@ Claude takes 1 to 5 categories; Finance is the only one we use.
 
 ## Example prompts
 
-Each one comes from a question in Brava's MCP evaluation suite that passes on production today, and was run once more
-against production before it was written here. The first three work for any account, even an empty one.
+Each one comes from Brava's own evaluation questions and was tested against the live server before it was written
+here. The first three work for any account, even an empty one.
 
 <!-- field: example-prompt-1 | max: 200 -->
 ```text

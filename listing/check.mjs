@@ -23,6 +23,25 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 const FIELD = /<!-- field: ([a-z0-9-]+) \| max: (\d+) -->\n```text\n([\s\S]*?)\n```\n\*\*Characters: (\d+)\*\*/g;
 const OPENING = 'Your agent prepares; you sign every change with your own wallet in Brava.';
+// Each directory's limit lives here, not in the markdown, so a file cannot raise its own limit. A field's marker must
+// repeat the same number. openai.md takes the long description at OpenAI's 4,000.
+const LIMITS = {
+  name: 30,
+  subtitle: 30,
+  'short-description': 200,
+  'registry-description': 100,
+  'long-description': 2000,
+  category: 30,
+  'testing-instructions': 2000,
+};
+const limitOf = (file, name) =>
+  name.startsWith('example-prompt-') ? 200 : file === 'listing/openai.md' && name === 'long-description' ? 4000 : LIMITS[name];
+// Fields each form must carry.
+const REQUIRED = {
+  'listing/copy.md': ['name', 'subtitle', 'short-description', 'registry-description', 'long-description', 'category'],
+  'listing/xai.md': ['name', 'short-description', 'testing-instructions'],
+  'listing/openai.md': ['name', 'subtitle', 'long-description'],
+};
 // Words that must never reach a public listing: internal tickets and hosts, and the per-person signing tool.
 const PRIVATE = /BRV-\d+|linear\.app|staging|clickhouse|brava_target_sign|agent signing/i;
 
@@ -38,6 +57,10 @@ function fieldsOf(file) {
   for (const match of text.matchAll(FIELD)) {
     const [, name, max, value, written] = match;
     if (fields.has(name)) fail(`${file}: field "${name}" appears twice`);
+    const pinned = limitOf(file, name);
+    if (pinned === undefined) fail(`${file}: field "${name}" has no limit in check.mjs`);
+    else if (pinned !== Number(max)) fail(`${file}: "${name}" says max ${max}, the directory limit is ${pinned}`);
+    if (value.trim().length === 0) fail(`${file}: "${name}" is empty`);
     const count = length(value);
     const ok = count === Number(written) && count <= Number(max);
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${file} ${name}: ${count} characters (written ${written}, max ${max})`);
@@ -47,7 +70,7 @@ function fieldsOf(file) {
   }
   const markers = (text.match(/<!-- field:/g) ?? []).length;
   if (markers !== fields.size) fail(`${file}: ${markers - fields.size} field marker(s) are not followed by a text box and a count`);
-  if (PRIVATE.test(text)) fail(`${file}: contains a private word (${text.match(PRIVATE)[0]})`);
+  for (const name of REQUIRED[file] ?? []) if (!fields.has(name)) fail(`${file}: missing field "${name}"`);
   return { text, fields };
 }
 
@@ -58,6 +81,8 @@ const need = (fields, file, name) => {
 };
 
 // The listing rules.
+if (need(copy.fields, 'listing/copy.md', 'category') !== 'Finance') fail('category must be Finance');
+if (!/\| Category \| Finance \|/.test(read('listing/openai.md'))) fail('listing/openai.md: the Category row must say Finance');
 if (/mcp$/i.test(need(copy.fields, 'listing/copy.md', 'name').trim())) fail('name must not end in "MCP" (OpenAI)');
 for (const name of ['subtitle', 'short-description', 'category']) need(copy.fields, 'listing/copy.md', name);
 const long = need(copy.fields, 'listing/copy.md', 'long-description');
@@ -85,12 +110,25 @@ for (const file of ['listing/xai.md', 'listing/openai.md']) {
   }
 }
 
+// Everything a directory or a reader of this public repository sees.
+for (const file of ['README.md', 'llms-install.md', 'assets/README.md', 'listing/README.md', 'listing/copy.md',
+  'listing/xai.md', 'listing/openai.md', 'server.json', 'gemini-extension.json', '.claude-plugin/plugin.json',
+  '.claude-plugin/marketplace.json', '.cursor-plugin/plugin.json']) {
+  const match = read(file).match(PRIVATE);
+  if (match) fail(`${file}: contains a private word (${match[0]})`);
+}
+
 for (const file of ['assets/brava-logo.svg', 'assets/brava-mark.svg', 'assets/brava-logo-400.png', 'assets/brava-logo-512.png']) {
   if (!fs.existsSync(path.join(root, file))) fail(`missing ${file}`);
 }
 for (const [file, size] of [['assets/brava-logo-400.png', 400], ['assets/brava-logo-512.png', 512]]) {
   if (!fs.existsSync(path.join(root, file))) continue;
   const png = fs.readFileSync(path.join(root, file));
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (!png.subarray(0, 8).equals(signature) || png.toString('ascii', 12, 16) !== 'IHDR') {
+    fail(`${file} is not a PNG`);
+    continue;
+  }
   const width = png.readUInt32BE(16);
   const height = png.readUInt32BE(20);
   if (width !== size || height !== size) fail(`${file} is ${width} x ${height}, expected ${size} x ${size}`);

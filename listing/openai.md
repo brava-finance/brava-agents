@@ -33,13 +33,13 @@ With Brava connected, your AI agent can:
 What your agent cannot do:
 - It cannot move money. A prepared change is a draft with a link. You open the link in the Brava app, review the change and sign it with your own wallet. Nothing moves until you sign.
 - It cannot send money to anyone else. A withdrawal only goes to your own wallet.
-- It never sees your wallet's keys.
+- Brava never holds your wallet's keys.
 
 Sign in with OAuth: your AI app opens a Brava page and you click Allow. Apps that cannot sign in can use a personal key you create in Brava.
 
 Yields change and every pool carries risk. Brava shows where each number comes from and when it was read.
 ```
-**Characters: 1354**
+**Characters: 1358**
 
 | Form field | Value |
 | --- | --- |
@@ -60,13 +60,14 @@ change and signs it with their own wallet; that signature is what moves money, a
 outside the chat. This is the same shape as a checkout hand-off: the chat prepares, the person confirms each order
 on the provider's own page.
 
-- No tool signs, sends or broadcasts a transaction.
+- Brava holds no wallet keys and executes nothing on its own: money moves only when a key the workspace owner
+  controls signs the change.
 - A withdrawal can only go to the wallet that owns the workspace; the server refuses any other address.
 - Every change the agent writes comes back with its review link, and the agent is told to show it.
 
 ## Test cases
 
-Each case was run once with Claude against the live Brava server before it was written here. The positive cases are
+Each case was tested against the live Brava server before it was written here. The positive cases are
 read-only. The negative cases show the agent declining to sign or to move money.
 
 ### Positive 1: What the connection can do
