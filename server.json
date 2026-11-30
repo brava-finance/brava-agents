@@ -5,6 +5,18 @@
   "description": "Read your Brava stablecoin yield and prepare changes. You sign every change with your wallet.",
   "version": "1.0.0",
   "websiteUrl": "https://brava.finance",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/brava-finance/brava-agents/main/assets/brava-logo-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    },
+    {
+      "src": "https://raw.githubusercontent.com/brava-finance/brava-agents/main/assets/brava-logo.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
   "repository": {
     "url": "https://github.com/brava-finance/brava-agents",
     "source": "github"
