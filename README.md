@@ -152,9 +152,10 @@ The registry accepts `io.github.brava-finance/*` only from this organisation: fr
 | `gemini-extension.json` | The Gemini CLI extension |
 | `skills/brava/` | The `brava` skill, generated from the server |
 | `scripts/sync-skill.mjs` | Regenerates `skills/brava/`, or checks it against the server |
-| `.github/workflows/` | The skill drift check and the MCP Registry publishing workflow |
+| `.github/workflows/` | The skill drift check, the listing check and the MCP Registry publishing workflow |
 | `teams/` | The shape of a treasury team of agents |
-| `assets/` | The logo (a placeholder for now) |
+| `listing/` | The listing kit: the copy, the xAI and OpenAI forms, and a check of every field's length |
+| `assets/` | The logo |
 
 ## License
 

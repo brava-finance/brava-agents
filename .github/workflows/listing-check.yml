@@ -1,0 +1,28 @@
+name: Listing check
+
+# listing/ holds the copy every directory submission uses.
+# This check fails when a field is longer than a directory allows, a written character count is wrong,
+# or a form file no longer matches listing/copy.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the listing kit
+        run: node listing/check.mjs
