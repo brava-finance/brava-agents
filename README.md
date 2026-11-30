@@ -127,10 +127,6 @@ Each plugin adds the server at `https://mcp.brava.finance`. Sign in with OAuth t
 
 [`skills/brava/`](skills/brava/SKILL.md) teaches an agent how to read Brava's answers, which tool to use for which question, and how to write a change for you to sign. Its source lives in the Brava MCP server, which also serves it at <https://mcp.brava.finance/mcp/skills/manifest.json>. The copy here is generated: see [skills/README.md](skills/README.md).
 
-## Agent teams
-
-[`teams/`](teams/README.md) will hold a team of agents that run a treasury through Brava, one file per agent. It describes the shape; there are no agents in it yet.
-
 ## Publishing a release
 
 The MCP Registry entry is published from this repository by GitHub Actions, never by hand.
@@ -154,7 +150,6 @@ The registry accepts `io.github.brava-finance/*` only from this organisation: fr
 | `skills/brava/` | The `brava` skill, generated from the server |
 | `scripts/sync-skill.mjs` | Regenerates `skills/brava/`, or checks it against the server |
 | `.github/workflows/` | The skill drift check, the listing check and the MCP Registry publishing workflow |
-| `teams/` | The shape of a treasury team of agents |
 | `listing/` | The listing kit: the copy, the xAI and OpenAI forms, and a check of every field's length |
 | `assets/` | The logo |
 
