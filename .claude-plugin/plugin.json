@@ -10,5 +10,6 @@
   "repository": "https://github.com/brava-finance/brava-agents",
   "license": "MIT",
   "privacyPolicyUrl": "https://brava.finance/legal/privacy-policy/",
-  "keywords": ["brava", "mcp", "defi", "stablecoins", "yield", "treasury"]
+  "keywords": ["brava", "mcp", "defi", "stablecoins", "yield", "treasury"],
+  "icon": "assets/brava-logo-512.png"
 }
