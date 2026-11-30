@@ -4,7 +4,7 @@
 
 Brava is a DeFi app for yield on stablecoins. Each workspace keeps its money in its own onchain account, owned by your wallet; its strategies spread that money across pools on Ethereum, Base and Arbitrum.
 
-The Brava MCP server lets an AI agent (Claude, ChatGPT, Cursor, Codex, Grok and others) read your workspaces, balances, pools and history, and write a change for you: an Allocate, a Redeem, a Withdraw, a Transfer or a Rebalance. The agent gives you a link. You open it in the app at <https://app.brava.finance>, review the change and sign it with your own wallet. Nothing moves until you sign.
+The Brava MCP server lets an AI agent (Claude, ChatGPT, Cursor, Codex, Grok Bot and others) read your workspaces, balances, pools and history, and write a change for you: an Allocate, a Redeem, a Withdraw, a Transfer or a Rebalance. The agent gives you a link. You open it in the app at <https://app.brava.finance>, review the change and sign it with your own wallet. Nothing moves until you sign.
 
 This repository holds the connector, the `brava` skill and the plugin files for the agent apps and directories that list MCP servers. It contains no server code.
 
@@ -28,18 +28,18 @@ The full setup guide, written for agents, is at <https://mcp.brava.finance/skill
 
 ## Setup for each app
 
-These steps are the ones the Brava app shows. Where a step says "Hand the person these clicks", you do the clicks yourself: an agent cannot do them for you.
+These are the same steps the Brava app shows. Some of them are clicks only you can make in your AI app; where a step says your agent may do it, you can ask it to.
 
 ### Claude Desktop
 
-1. Hand the person these clicks; an agent cannot do them for them. Add a custom connector in Claude (claude.ai/customize/connectors), name it `Brava` and set its URL to `https://mcp.brava.finance`.
+1. Add a custom connector in Claude (claude.ai/customize/connectors), name it `Brava` and set its URL to `https://mcp.brava.finance`.
 2. Choose Connect.
 3. When Brava asks you to sign in, click Allow.
 4. Turn the Brava connector on in the current chat from the chat's tools menu.
 
 ### claude.ai
 
-1. Hand the person these clicks; an agent cannot do them for them. Add a custom connector at claude.ai/customize/connectors, name it `Brava` and set its URL to `https://mcp.brava.finance`.
+1. Add a custom connector at claude.ai/customize/connectors, name it `Brava` and set its URL to `https://mcp.brava.finance`.
 2. Choose Connect.
 3. When Brava asks you to sign in, click Allow.
 4. Turn the Brava connector on in the current chat from the chat's tools menu.
@@ -48,7 +48,7 @@ These steps are the ones the Brava app shows. Where a step says "Hand the person
 
 Developer mode is required.
 
-1. Hand the person these clicks; an agent cannot do them for them. Turn on Developer mode in ChatGPT settings; it is required. On Business, Enterprise or Edu plans a workspace admin or owner may have to turn it on; if you cannot, ask your ChatGPT admin.
+1. Turn on Developer mode in ChatGPT settings; it is required. On Business, Enterprise or Edu plans a workspace admin or owner may have to turn it on; if you cannot, ask your ChatGPT admin.
 2. Create an app named Brava with the URL `https://mcp.brava.finance` and choose to sign in.
 3. When Brava asks you to sign in, click Allow.
 4. Turn the Brava connector on in this chat from the chat's tools menu.
@@ -74,27 +74,28 @@ Or install the Claude Code plugin, which adds the server and the `brava` skill i
 1. Run `codex mcp add brava --url https://mcp.brava.finance` in your terminal to add Brava to Codex (the agent may run this itself).
 2. Codex opens a Brava page in your browser: click Allow.
 
-### Grok
+### Grok Bot
 
-1. Copy the address and add it to Grok as a new connection. The address is `https://mcp.brava.finance`.
-2. Grok cannot sign in to Brava yet. Create a key and add it to Grok. Create the key at [https://app.brava.finance/account/ai-agents/connect](https://app.brava.finance/account/ai-agents/connect), and send it in the X-Api-Key header.
+1. Give Grok Bot the address `https://mcp.brava.finance` and ask it to connect.
+2. Choose Connect on the card Grok Bot shows.
+3. When Brava asks you to sign in, click Allow.
 
 ### LM Studio
 
 If LM Studio can't sign in, use a key.
 
-1. Hand the person these clicks; an agent cannot do them for them. Open [lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D](lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D) to add Brava to LM Studio, or add it to LM Studio's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}`.
+1. Open [lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D](lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D) to add Brava to LM Studio, or add it to LM Studio's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}`.
 2. When Brava asks you to sign in, click Allow.
 3. If LM Studio can't sign in, use a key: create one at [https://app.brava.finance/account/ai-agents/connect](https://app.brava.finance/account/ai-agents/connect) and send it in the X-Api-Key header.
 
 ### Goose
 
-1. Hand the person these clicks; an agent cannot do them for them. Open [goose://extension?url=https%3A%2F%2Fmcp.brava.finance&type=streamable_http&id=brava&name=Brava&description=Your%20Brava%20portfolio](goose://extension?url=https%3A%2F%2Fmcp.brava.finance&type=streamable_http&id=brava&name=Brava&description=Your%20Brava%20portfolio) to add Brava to Goose, or add a Streamable HTTP extension named Brava with the URL `https://mcp.brava.finance`.
+1. Open [goose://extension?url=https%3A%2F%2Fmcp.brava.finance&type=streamable_http&id=brava&name=Brava&description=Your%20Brava%20portfolio](goose://extension?url=https%3A%2F%2Fmcp.brava.finance&type=streamable_http&id=brava&name=Brava&description=Your%20Brava%20portfolio) to add Brava to Goose, or add a Streamable HTTP extension named Brava with the URL `https://mcp.brava.finance`.
 2. When Brava asks you to sign in, click Allow.
 
 ### Kiro
 
-1. Hand the person these clicks; an agent cannot do them for them. Open [https://kiro.dev/launch/mcp/add?name=brava&config=%7B%22url%22%3A%22https%3A%2F%2Fmcp.brava.finance%22%7D](https://kiro.dev/launch/mcp/add?name=brava&config=%7B%22url%22%3A%22https%3A%2F%2Fmcp.brava.finance%22%7D) to add Brava to Kiro, or add it to Kiro's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}`.
+1. Open [https://kiro.dev/launch/mcp/add?name=brava&config=%7B%22url%22%3A%22https%3A%2F%2Fmcp.brava.finance%22%7D](https://kiro.dev/launch/mcp/add?name=brava&config=%7B%22url%22%3A%22https%3A%2F%2Fmcp.brava.finance%22%7D) to add Brava to Kiro, or add it to Kiro's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}`.
 2. When Brava asks you to sign in, click Allow.
 
 ### Other apps
