@@ -1,0 +1,14 @@
+{
+  "name": "brava",
+  "version": "1.0.0",
+  "description": "Brava is a DeFi app for yield on stablecoins on Ethereum, Base and Arbitrum. Your agent reads your workspaces, pools and history and prepares changes; you sign every change with your own wallet in Brava. The agent never moves money.",
+  "author": {
+    "name": "Brava",
+    "url": "https://brava.finance"
+  },
+  "homepage": "https://github.com/brava-finance/brava-agents",
+  "repository": "https://github.com/brava-finance/brava-agents",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://brava.finance/legal/privacy-policy/",
+  "keywords": ["brava", "mcp", "defi", "stablecoins", "yield", "treasury"]
+}
