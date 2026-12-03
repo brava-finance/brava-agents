@@ -1,6 +1,6 @@
 {
   "name": "brava",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Manage your stablecoin portfolio with your agent; you sign its changes with your own wallet.",
   "mcpServers": {
     "brava": {
