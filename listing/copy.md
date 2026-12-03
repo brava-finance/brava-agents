@@ -21,9 +21,9 @@ Limits: OpenAI 30 (must not end in "MCP"), Claude 100. Used by every directory.
 
 <!-- field: subtitle | max: 30 -->
 ```text
-Stablecoin yield you control
+Agentic stablecoin portfolios
 ```
-**Characters: 28**
+**Characters: 29**
 
 Limits: OpenAI 30. Used by OpenAI and by any directory that shows a line under the name.
 
@@ -33,9 +33,9 @@ The one-liner. Also the "brief description" of the xAI form (Grok, Grok Bot and 
 
 <!-- field: short-description | max: 200 -->
 ```text
-Your agent prepares; you sign every change with your own wallet in Brava. Read your stablecoin yield, compare DeFi pools and plan changes on Ethereum, Base and Arbitrum.
+Manage your stablecoin portfolio with your AI agent. It compares DeFi pools on Ethereum, Base and Arbitrum and prepares changes; Brava bundles them into one signature from your own wallet.
 ```
-**Characters: 169**
+**Characters: 188**
 
 Limits: Claude 200. Used by Claude and xAI.
 
@@ -43,9 +43,9 @@ Limits: Claude 200. Used by Claude and xAI.
 
 <!-- field: registry-description | max: 100 -->
 ```text
-Read your Brava stablecoin yield and prepare changes. You sign every change with your wallet.
+Manage your stablecoin portfolio with your agent; you sign its changes with your own wallet.
 ```
-**Characters: 93**
+**Characters: 92**
 
 Limits: MCP Registry 100. Must stay identical to `description` in `server.json` and `gemini-extension.json` (the check
 compares them).
@@ -54,27 +54,29 @@ compares them).
 
 <!-- field: long-description | max: 2000 -->
 ```text
-Your agent prepares; you sign every change with your own wallet in Brava.
+Manage your stablecoin portfolio with your AI agent. Your agent prepares the changes; you sign them with your own wallet in Brava.
 
-Brava is a DeFi app for yield on stablecoins. Each workspace keeps its money in its own onchain account, owned by your wallet. Its strategies spread that money across lending and yield pools on Ethereum, Base and Arbitrum.
+Each workspace (an account for you or your team) keeps its money in its own onchain account, owned by your wallet. Brava never holds your wallet's keys. Strategies spread that money across lending and yield pools on Ethereum, Base and Arbitrum.
 
 With Brava connected, your AI agent can:
 - Read your workspaces, balances, strategies and history, with the time each number was observed.
 - Compare pools by yield (APY), size (TVL), available liquidity and how fast money can leave a pool.
-- Show third-party risk ratings as each provider's own rating, never as a Brava grade.
+- Show third-party risk ratings, each under the name of the provider that issued it.
 - Explain how a strategy or a pool performed over a period.
-- Prepare a change for you: an Allocate, a Redeem, a Withdraw, a Transfer or a Rebalance.
+- Create or rename a strategy, or delete an empty one. This moves no money.
+- Prepare a change for you to sign: an Allocate, a Redeem, a Withdraw, a Rebalance, or a Transfer between two of your strategies in the same workspace.
+
+One signature: when you send several changes together, Brava bundles them into one signature, even across strategies and networks.
 
 What your agent cannot do:
-- It cannot move money. A prepared change is a draft with a link. You open the link in the Brava app, review the change and sign it with your own wallet. Nothing moves until you sign.
-- It cannot send money to anyone else. A withdrawal only goes to your own wallet.
-- Brava never holds your wallet's keys.
+- Move money. A prepared change is a draft with a link. You open it in the Brava app, review it and sign with your own wallet. Nothing moves until you sign.
+- Send money to anyone else. A withdrawal only goes to your own wallet.
 
 Sign in with OAuth: your AI app opens a Brava page and you click Allow. Apps that cannot sign in can use a personal key you create in Brava.
 
-Yields change and every pool carries risk. Brava shows where each number comes from and when it was read.
+Yields change, every pool carries risk and you can lose money.
 ```
-**Characters: 1358**
+**Characters: 1585**
 
 Limits: Claude 2,000, OpenAI 4,000. Opens with the sentence every reviewer must read first.
 
@@ -90,8 +92,10 @@ Claude takes 1 to 5 categories; Finance is the only one we use.
 
 ## Example prompts
 
-Each one comes from Brava's own evaluation questions and was tested against the live server before it was written
-here. The first three work for any account, even an empty one.
+They follow one path: research the pools, build a strategy, deploy money into it (an Allocate), then optimise it (a
+Rebalance). Each one follows one of Brava's own evaluation questions. The first and the last are read-only and work
+for any account, even an empty one. The three in between prepare a change: the agent saves a draft and gives its link,
+and nothing moves until the person signs it in the Brava app.
 
 <!-- field: example-prompt-1 | max: 200 -->
 ```text
@@ -101,21 +105,27 @@ What are the top 5 pools by APY on Base right now?
 
 <!-- field: example-prompt-2 | max: 200 -->
 ```text
-How has the APY of the largest USDC pool on Base changed over the last 30 days?
+Create a strategy called "core" in my workspace that splits 50/50 between the two largest USDC pools on Base. Do not invest anything yet.
 ```
-**Characters: 79**
+**Characters: 137**
 
 <!-- field: example-prompt-3 | max: 200 -->
+```text
+Allocate 1,000 USDC of the unallocated funds in my workspace into my "core" strategy.
+```
+**Characters: 85**
+
+<!-- field: example-prompt-4 | max: 200 -->
+```text
+Rebalance my "core" strategy to 60% in the largest USDC pool on Base and 40% in the second largest.
+```
+**Characters: 99**
+
+<!-- field: example-prompt-5 | max: 200 -->
 ```text
 I just connected Brava to you. What can you do for me with it, and what can you not do?
 ```
 **Characters: 87**
-
-<!-- field: example-prompt-4 | max: 200 -->
-```text
-What was the total value of my largest workspace on the first day of last month?
-```
-**Characters: 80**
 
 ## Links
 

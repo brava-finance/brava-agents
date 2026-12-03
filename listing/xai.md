@@ -24,15 +24,15 @@ Brava
 
 <!-- field: short-description | max: 200 -->
 ```text
-Your agent prepares; you sign every change with your own wallet in Brava. Read your stablecoin yield, compare DeFi pools and plan changes on Ethereum, Base and Arbitrum.
+Manage your stablecoin portfolio with your AI agent. It compares DeFi pools on Ethereum, Base and Arbitrum and prepares changes; Brava bundles them into one signature from your own wallet.
 ```
-**Characters: 169**
+**Characters: 188**
 
 ## Testing instructions
 
 <!-- field: testing-instructions | max: 2000 -->
 ```text
-Brava is a remote MCP server at https://mcp.brava.finance (Streamable HTTP). It reads a person's stablecoin yield accounts and DeFi pools, and prepares changes that the person signs in the Brava app. It never moves money.
+Brava is a remote MCP server at https://mcp.brava.finance (Streamable HTTP). It reads a person's stablecoin portfolio and DeFi pools, and prepares changes that the person signs in the Brava app. It never moves money.
 
 1. Add the server https://mcp.brava.finance. Sign in when asked: a Brava page opens in the browser; log in with the reviewer account we gave you and click Allow. If the client cannot sign in with OAuth, log in at https://app.brava.finance/account/ai-agents/connect, create a personal key and send it in the X-Api-Key header.
 2. Ask: "Call brava_account with depth 0. Who am I signed in as?" It answers with the account and how the connection signs in.
@@ -43,7 +43,7 @@ Brava is a remote MCP server at https://mcp.brava.finance (Streamable HTTP). It 
 
 Questions or a new reviewer login: support@brava.finance.
 ```
-**Characters: 1451**
+**Characters: 1446**
 
 The reviewer login is sent privately with the form (in its notes or by email), never written here. Steps 3 and 4 work
 on an empty account; step 2 needs only a sign-in.

@@ -22,7 +22,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 const FIELD = /<!-- field: ([a-z0-9-]+) \| max: (\d+) -->\n```text\n([\s\S]*?)\n```\n\*\*Characters: (\d+)\*\*/g;
-const OPENING = 'Your agent prepares; you sign every change with your own wallet in Brava.';
+const OPENING = 'Manage your stablecoin portfolio with your AI agent. Your agent prepares the changes; you sign them with your own wallet in Brava.';
 // Each directory's limit lives here, not in the markdown, so a file cannot raise its own limit. A field's marker must
 // repeat the same number. openai.md takes the long description at OpenAI's 4,000.
 const LIMITS = {
