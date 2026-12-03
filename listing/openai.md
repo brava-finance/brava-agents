@@ -13,33 +13,35 @@ Brava
 
 <!-- field: subtitle | max: 30 -->
 ```text
-Stablecoin yield you control
+Agentic stablecoin portfolios
 ```
-**Characters: 28**
+**Characters: 29**
 
 <!-- field: long-description | max: 4000 -->
 ```text
-Your agent prepares; you sign every change with your own wallet in Brava.
+Manage your stablecoin portfolio with your AI agent. Your agent prepares the changes; you sign them with your own wallet in Brava.
 
-Brava is a DeFi app for yield on stablecoins. Each workspace keeps its money in its own onchain account, owned by your wallet. Its strategies spread that money across lending and yield pools on Ethereum, Base and Arbitrum.
+Each workspace (an account for you or your team) keeps its money in its own onchain account, owned by your wallet. Brava never holds your wallet's keys. Strategies spread that money across lending and yield pools on Ethereum, Base and Arbitrum.
 
 With Brava connected, your AI agent can:
 - Read your workspaces, balances, strategies and history, with the time each number was observed.
 - Compare pools by yield (APY), size (TVL), available liquidity and how fast money can leave a pool.
-- Show third-party risk ratings as each provider's own rating, never as a Brava grade.
+- Show third-party risk ratings, each under the name of the provider that issued it.
 - Explain how a strategy or a pool performed over a period.
-- Prepare a change for you: an Allocate, a Redeem, a Withdraw, a Transfer or a Rebalance.
+- Create or rename a strategy, or delete an empty one. This moves no money.
+- Prepare a change for you to sign: an Allocate, a Redeem, a Withdraw, a Rebalance, or a Transfer between two of your strategies in the same workspace.
+
+One signature: when you send several changes together, Brava bundles them into one signature, even across strategies and networks.
 
 What your agent cannot do:
-- It cannot move money. A prepared change is a draft with a link. You open the link in the Brava app, review the change and sign it with your own wallet. Nothing moves until you sign.
-- It cannot send money to anyone else. A withdrawal only goes to your own wallet.
-- Brava never holds your wallet's keys.
+- Move money. A prepared change is a draft with a link. You open it in the Brava app, review it and sign with your own wallet. Nothing moves until you sign.
+- Send money to anyone else. A withdrawal only goes to your own wallet.
 
 Sign in with OAuth: your AI app opens a Brava page and you click Allow. Apps that cannot sign in can use a personal key you create in Brava.
 
-Yields change and every pool carries risk. Brava shows where each number comes from and when it was read.
+Yields change, every pool carries risk and you can lose money.
 ```
-**Characters: 1358**
+**Characters: 1585**
 
 | Form field | Value |
 | --- | --- |

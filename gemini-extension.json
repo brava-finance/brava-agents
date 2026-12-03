@@ -1,7 +1,7 @@
 {
   "name": "brava",
   "version": "1.0.0",
-  "description": "Read your Brava stablecoin yield and prepare changes. You sign every change with your wallet.",
+  "description": "Manage your stablecoin portfolio with your agent; you sign its changes with your own wallet.",
   "mcpServers": {
     "brava": {
       "httpUrl": "https://mcp.brava.finance"
