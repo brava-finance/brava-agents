@@ -76,9 +76,9 @@ Or install the Claude Code plugin, which adds the server and the `brava` skill i
 
 ### Grok Bot
 
-1. Give Grok Bot the address `https://mcp.brava.finance` and ask it to connect.
-2. Choose Connect on the card Grok Bot shows.
-3. When Brava asks you to sign in, click Allow.
+1. Copy this message: `Connect Brava as a custom MCP server: https://mcp.brava.finance`
+2. Paste it into Grok Bot and send it.
+3. Click Connect on the card Grok Bot shows. When a Brava page opens, sign in and click Allow.
 
 ### LM Studio
 

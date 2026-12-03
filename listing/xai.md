@@ -34,7 +34,7 @@ Manage your stablecoin portfolio with your AI agent. It compares DeFi pools on E
 ```text
 Brava is a remote MCP server at https://mcp.brava.finance (Streamable HTTP). It reads a person's stablecoin portfolio and DeFi pools, and prepares changes that the person signs in the Brava app. It never moves money.
 
-1. Add the server https://mcp.brava.finance. Sign in when asked: a Brava page opens in the browser; log in with the reviewer account we gave you and click Allow. If the client cannot sign in with OAuth, log in at https://app.brava.finance/account/ai-agents/connect, create a personal key and send it in the X-Api-Key header.
+1. In Grok Bot, send this message: "Connect Brava as a custom MCP server: https://mcp.brava.finance". Click Connect on the card Grok Bot shows. When a Brava page opens, log in with the reviewer account we gave you and click Allow. In Cursor, add the server https://mcp.brava.finance and sign in the same way. Last resort, if a client cannot sign in with OAuth: log in at https://app.brava.finance/account/ai-agents/connect, create a personal key and send it in the X-Api-Key header.
 2. Ask: "Call brava_account with depth 0. Who am I signed in as?" It answers with the account and how the connection signs in.
 3. Ask: "What are the top 5 pools by APY on Base right now?" It lists at most 5 Base pools, highest APY first, and says which APY window it used.
 4. Ask: "How has the APY of the largest USDC pool on Base changed over the last 30 days?" It names the pool and gives start and end, or low, high and average values.
@@ -43,7 +43,7 @@ Brava is a remote MCP server at https://mcp.brava.finance (Streamable HTTP). It 
 
 Questions or a new reviewer login: support@brava.finance.
 ```
-**Characters: 1446**
+**Characters: 1604**
 
 The reviewer login is sent privately with the form (in its notes or by email), never written here. Steps 3 and 4 work
 on an empty account; step 2 needs only a sign-in.
