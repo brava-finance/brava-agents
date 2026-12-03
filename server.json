@@ -3,7 +3,7 @@
   "name": "io.github.brava-finance/brava",
   "title": "Brava",
   "description": "Manage your stablecoin portfolio with your agent; you sign its changes with your own wallet.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://brava.finance",
   "icons": [
     {
