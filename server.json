@@ -28,7 +28,7 @@
       "headers": [
         {
           "name": "X-Api-Key",
-          "description": "Optional. A personal Brava key, only for apps that cannot sign in with OAuth. Create one at https://app.brava.finance/account/ai-agents/connect?utm_source=mcp-registry&utm_medium=mcp-listing.",
+          "description": "Optional. A personal Brava key, only for apps that cannot sign in with OAuth. Create one in the Brava app at https://app.brava.finance/account/ai-agents/connect?utm_source=mcp-registry&utm_medium=mcp-listing",
           "isRequired": false,
           "isSecret": true
         }

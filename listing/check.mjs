@@ -144,21 +144,27 @@ for (const row of (sourcesTable?.[1] ?? '').split('\n').slice(2)) {
   }
 }
 // A Brava web address in any public file; the domain must not run on into another one (brava.finance.example).
-const BRAVA_LINK = /https?:\/\/(?:app\.)?brava\.finance(?![\w.-]*\w)[^\s)"'<>`\]]*/g;
-const UNTAGGED = /^https?:\/\/[^/]+\/(?:legal\/|contact\/?(?:[?#]|$))/;
+// Any host on brava.finance in any letter case, except the MCP server itself (its address stays untagged).
+const BRAVA_LINK = /https?:\/\/(?!mcp\.)(?:[a-z0-9-]+\.)*brava\.finance(?![\w.-]*\w)[^\s)"'<>`\]]*/gi;
+const UNTAGGED = /^https?:\/\/[^/]+\/(?:legal\/|contact\/?(?:[?#]|$))/i;
 for (const file of PUBLIC) {
-  // copy.md's placeholder holds angle brackets, which end a link everywhere else.
-  const text = file === 'listing/copy.md' ? read(file).replaceAll(PLACEHOLDER, PLACEHOLDER_TOKEN) : read(file);
+  // copy.md and sources.md write the placeholder, whose angle brackets end a link everywhere else.
+  const usesPlaceholder = file === 'listing/copy.md' || file === 'listing/sources.md';
+  const text = usesPlaceholder ? read(file).replaceAll(PLACEHOLDER, PLACEHOLDER_TOKEN) : read(file);
   for (const [link] of text.matchAll(BRAVA_LINK)) {
-    const address = link.replace(/[.,;:]+$/, '');
+    const address = link.replaceAll('&amp;', '&').replace(/[.,;:!?*_]+$/, '');
     if (UNTAGGED.test(address)) continue;
     const query = new URLSearchParams(address.split('#')[0].split('?')[1] ?? '');
     const source = query.get('utm_source')?.replace(PLACEHOLDER_TOKEN, PLACEHOLDER) ?? null;
-    const expected = file === 'listing/copy.md' ? PLACEHOLDER : sourceOfFile.get(file);
+    // A file with no row in the table cannot say which directory shows it, so it carries no tagged link.
+    const expected = usesPlaceholder ? PLACEHOLDER : sourceOfFile.get(file);
+    if (expected === undefined) {
+      fail(`${file}: ${address} is a Brava link, but listing/sources.md gives this file no source`);
+      continue;
+    }
     if (query.get('utm_medium') !== MEDIUM) fail(`${file}: ${address} has no utm_medium=${MEDIUM}`);
     if (source === null) fail(`${file}: ${address} has no utm_source`);
-    else if (expected !== undefined && source !== expected) fail(`${file}: ${address} says utm_source=${source}, this file's source is ${expected}`);
-    else if (expected === undefined && !sources.has(source)) fail(`${file}: ${address} says utm_source=${source}, which listing/sources.md does not name`);
+    else if (source !== expected) fail(`${file}: ${address} says utm_source=${source}, this file's source is ${expected}`);
   }
 }
 
