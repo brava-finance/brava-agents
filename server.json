@@ -3,8 +3,8 @@
   "name": "io.github.brava-finance/brava",
   "title": "Brava",
   "description": "Manage your stablecoin portfolio with your agent; you sign its changes with your own wallet.",
-  "version": "1.0.1",
-  "websiteUrl": "https://brava.finance",
+  "version": "1.0.2",
+  "websiteUrl": "https://brava.finance/?utm_source=mcp-registry&utm_medium=mcp-listing",
   "icons": [
     {
       "src": "https://raw.githubusercontent.com/brava-finance/brava-agents/main/assets/brava-logo-512.png",
@@ -28,7 +28,7 @@
       "headers": [
         {
           "name": "X-Api-Key",
-          "description": "Optional. A personal Brava key, only for apps that cannot sign in with OAuth. Create one at https://app.brava.finance/account/ai-agents/connect.",
+          "description": "Optional. A personal Brava key, only for apps that cannot sign in with OAuth. Create one at https://app.brava.finance/account/ai-agents/connect?utm_source=mcp-registry&utm_medium=mcp-listing.",
           "isRequired": false,
           "isSecret": true
         }

@@ -48,7 +48,7 @@ Yields change, every pool carries risk and you can lose money.
 | Category | Finance |
 | Logo | `assets/brava-logo-512.png` (square, 512 x 512, with a background plate) |
 | MCP server URL | `https://mcp.brava.finance` |
-| Website | <https://brava.finance> |
+| Website | <https://brava.finance/?utm_source=openai&utm_medium=mcp-listing> |
 | Support | <support@brava.finance> (contact page: <https://brava.finance/contact>) |
 | Privacy policy | <https://brava.finance/legal/privacy-policy> |
 | Terms of use | <https://brava.finance/legal/terms-of-use> |

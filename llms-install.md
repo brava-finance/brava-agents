@@ -2,7 +2,7 @@
 
 You are an AI agent asked to connect your app to Brava. Follow these steps in order. The full guide, kept current by the server, is at <https://mcp.brava.finance/skill>; when it differs from this page, follow it.
 
-Brava never moves money by itself. With Brava you read and prepare changes; the person signs every change with their own wallet in the app at <https://app.brava.finance>.
+Brava never moves money by itself. With Brava you read and prepare changes; the person signs every change with their own wallet in the app at <https://app.brava.finance/?utm_source=cline&utm_medium=mcp-listing>.
 
 ## 1. Check for an existing connection
 
@@ -49,7 +49,7 @@ Other apps: the steps for each app are in the [README](README.md#setup-for-each-
 
 1. Prefer OAuth. Your app opens a Brava page in the person's browser; they sign in and click Allow. You cannot click it for them.
 2. Keep one sign-in attempt at a time. If the app already opened a browser, wait for that attempt to finish; do not open another.
-3. Only if your app cannot sign in with OAuth: ask the person to create a personal key at <https://app.brava.finance/account/ai-agents/connect> and add it to the app's settings as the `X-Api-Key` header. Never ask them to paste the key, a token or a callback URL into the chat.
+3. Only if your app cannot sign in with OAuth: ask the person to create a personal key at <https://app.brava.finance/account/ai-agents/connect?utm_source=cline&utm_medium=mcp-listing> and add it to the app's settings as the `X-Api-Key` header. Never ask them to paste the key, a token or a callback URL into the chat.
 
 ## 4. Verify
 
