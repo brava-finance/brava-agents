@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brava-treasury 0.1.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:b3fc92e9ba466015a6e064e4d7e8a79a9727c5a5b419e7a643f23f061ab1ba84
+// sha256:8870556cc6948027ab6a528d8e86869201f10c6bf7c4fc2c20fc0529b78f3a84
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4582,6 +4582,11 @@ var journalLineV1 = external_exports.object({
   summary: external_exports.string(),
   source: teamRole
 }).strict();
+var teamDataV1 = external_exports.object({
+  ruleCount: external_exports.number().int().min(1),
+  rulesCheck: external_exports.string().regex(/^[0-9a-f]{8}$/),
+  roles: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string().min(1) }).strict())
+}).strict();
 
 // src/core/journal.ts
 var SUMMARY_MAX = 280;
@@ -4683,7 +4688,7 @@ function runAppendJournal(request, deps) {
   const summary = oneLineSummary(parsed.data.summary);
   if (summary === null) {
     return makeError("INVALID_INPUT", {
-      message: "The summary must be one line of 1 to 280 characters.",
+      message: `The summary must be one line of 1 to ${SUMMARY_MAX} characters.`,
       missing: ["--event"],
       next: "rewrite the summary as one short line"
     });
@@ -5027,6 +5032,7 @@ function teamStatusRows(team, roles, ruleCount, rulesCheck) {
 }
 
 // src/use-cases/team-status.ts
+var TEAM = teamDataV1.parse(team_default);
 function runTeamStatus(request, deps) {
   const checked = checkInput("team-status", teamStatusInput, request);
   if (!checked.ok) {
@@ -5057,7 +5063,7 @@ function runTeamStatus(request, deps) {
       next: "keep one row per role"
     });
   }
-  const bots = teamStatusRows(parsed.data, team_default.roles, team_default.ruleCount, team_default.rulesCheck);
+  const bots = teamStatusRows(parsed.data, TEAM.roles, TEAM.ruleCount, TEAM.rulesCheck);
   return checkOutput("team-status", teamStatusOutput, {
     schema: "team-status.output.v1",
     ok: true,

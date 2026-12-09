@@ -65,7 +65,7 @@ finds what was missed.
    "signer not returned by Brava" in the summary. Append each one:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event.json --now <now>
+   node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-diarist.json --now <now>
    ```
 
 3. Append one more event of `type` `routine-run`, `source` `diarist`, saying how many lines you

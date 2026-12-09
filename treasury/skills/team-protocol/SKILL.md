@@ -46,7 +46,9 @@ Everything lives under `/workspace/brava` on the computer all the team's bots sh
 | `/workspace/brava/mandate-versions/` | Every version of the mandate, drafts included | `mandate set` |
 | `/workspace/brava/interview.json` | What the policy interview has heard so far | Policy Officer |
 | `/workspace/brava/journal.jsonl` | One line per event | `journal append` only |
-| `/workspace/brava/in/<day>/` | One folder per day (`<day>` is `YYYY-MM-DD`, UTC): the Brava answers saved that day and the tool's answers about them | The bot that works that day |
+| `/workspace/brava/in/<day>/` | One folder per day (`<day>` is `YYYY-MM-DD`, UTC): the daily routines' Brava answers, the tool's answers about them, and journal event files | The bot that works that day |
+| `/workspace/brava/reviews/<stamp>/` | One folder per weekly review, never reused: its Brava answers, snapshot, facts, decision, and the Allocator's save files | Yield Analyst, then Allocator |
+| `/workspace/brava/mandate-changes/<stamp>.json` | One file per policy change, kept until it is confirmed or dropped | Policy Officer |
 
 Save every Brava answer whole, exactly as it came (`data`, `meta` and `unavailable`), as JSON.
 Never edit a saved answer.
@@ -67,6 +69,9 @@ node /workspace/brava/agents/treasury/brava-treasury.mjs <command> --flag <value
   ```
 
   Pass `--now <now>` to every command your recipe shows with `--now`, and to no other.
+- `<stamp>` names a new review folder or change file: the current UTC time without separators,
+  from `date -u +%Y%m%dT%H%M%SZ`. A folder or file named by a stamp is never overwritten; when
+  another bot names one to you, use exactly that one.
 - Every answer is one JSON object. `"ok": true` means it worked. `"ok": false` is an error:
   read `message`, then do exactly what `next` says, once. If the same error comes back, stop and
   tell the Treasury Lead the `code` and the `message`.
@@ -74,14 +79,15 @@ node /workspace/brava/agents/treasury/brava-treasury.mjs <command> --flag <value
 
 ## Writing a journal event
 
-Every event goes to the journal through the tool, never by editing the file. Write the event file,
-then append it:
+Every event goes to the journal through the tool, never by editing the file. Write the event file
+(its name carries your role, so two bots never share one), then append it:
 
 ```sh
-cat > /workspace/brava/in/<day>/event.json <<'JSON'
+mkdir -p /workspace/brava/in/<day>
+cat > /workspace/brava/in/<day>/event-<your role>.json <<'JSON'
 {"schema": "journal-event.v1", "type": "<type>", "summary": "<one line, plain words>", "source": "<your role>"}
 JSON
-node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event.json --now <now>
+node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-<your role>.json --now <now>
 ```
 
 `<type>` is one of `install`, `policy-draft`, `policy-saved`, `policy-restored`, `review-done`,
