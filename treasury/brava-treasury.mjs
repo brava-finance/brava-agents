@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brava-treasury 0.1.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:0569ec4da0b151607d9c7bca7d370b23e3e8598b03d8ccfa202b879ae472d22e
+// sha256:7a0e0dd23e605fa1ca30e98959bc1d6370caf614445de3afbd602cdee8860424
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4051,7 +4051,8 @@ var NEVER = INVALID;
 // src/contracts/fields.ts
 var filePath = external_exports.string().min(1).describe("A path to a file.");
 var folderPath = external_exports.string().min(1).describe("A path to a folder.");
-var isoTime = external_exports.string().datetime({ offset: true }).describe("An ISO 8601 time with a zone, such as 2026-12-15T11:00:00Z.");
+var RFC3339_ZONE = /(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+var isoTime = external_exports.string().datetime({ offset: true }).regex(RFC3339_ZONE, "The zone must be Z or +hh:mm / -hh:mm.").describe("An ISO 8601 time with a zone, such as 2026-12-15T11:00:00Z.");
 var numberTextOrNull = external_exports.union([external_exports.number(), external_exports.string(), external_exports.null()]);
 function inputContract(id, shape) {
   return external_exports.object({ schema: external_exports.literal(`${id}.input.v1`), ...shape }).strict().describe(`The input of the ${id} command (its flags).`);
@@ -4112,10 +4113,13 @@ var verifyChangeInput = inputContract("verify-change", {
   readBack: filePath
 });
 var verifyChangeOutput = outputContract("verify-change", {
-  match: external_exports.boolean(),
+  match: external_exports.boolean().describe("True exactly when differences is empty."),
   differences: external_exports.array(
     external_exports.object({ path: external_exports.string(), expected: leafValue, actual: leafValue }).strict()
   )
+}).refine((answer) => answer.match === (answer.differences.length === 0), {
+  message: "match must be true exactly when differences is empty.",
+  path: ["match"]
 });
 
 // src/contracts/doctor.ts
@@ -4373,7 +4377,7 @@ var CONTRACTS = Object.fromEntries([
 // src/adapters/node/files.ts
 import fs from "fs";
 var diskFileProbe = {
-  exists: (path) => fs.existsSync(path)
+  exists: (path) => fs.statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
 };
 
 // src/version.ts
