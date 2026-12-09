@@ -58,8 +58,16 @@ finds what was missed.
    brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"], "limit": 50}
    ```
 
+   While the answer has a `nextCursor`, read the next page with the same arguments plus that
+   cursor, and save each page beside the first (`activity-journal-2.json`, and so on):
+
+   ```text
+   brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"], "limit": 50, "cursor": "<nextCursor>"}
+   ```
+
+   If a page cannot be read, say in the `routine-run` event that the check is incomplete.
 2. Read `/workspace/brava/journal.jsonl`. For each saved, signed or finished change in the
-   activity that has no journal line, write one event file (team protocol, "Writing a journal
+   activity pages that has no journal line, write one event file (team protocol, "Writing a journal
    event") with `source` `diarist`, the matching `type` (`change-saved` or `change-signed`), and a
    summary that starts "Found in Brava's activity:". Brava does not return who signed: write
    "signer not returned by Brava" in the summary. Append each one:

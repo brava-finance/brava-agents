@@ -64,8 +64,9 @@ Otherwise:
 
 1. Call brava_account with depth 1 and list my workspaces by name. Ask me which ONE workspace, and
    WAIT for my answer.
-2. Call brava_account with depth 2 for that workspace and list its strategies, each with its name,
-   its value in USD and its pools, as Brava returned them. If a name looks automatic (like
+2. Call brava_account with depth 3 for that workspace (depth 3 is the one that lists each
+   strategy's pools) and list its strategies, each with its name, its value in USD and its pools,
+   as Brava returned them. If a name looks automatic (like
    "Strategy 61" or "Untitled strategy"), say so. Ask me which ONE strategy, and WAIT for my
    answer.
 3. Write `/workspace/brava/team.json`:
@@ -99,7 +100,9 @@ skill.
    node /workspace/brava/agents/treasury/brava-treasury.mjs team status --team /workspace/brava/team.json
    ```
 
-   If `ready` is true: already done, go to step 7.
+   If `ready` is true and all five bots still exist under their exact names: already done, go to
+   step 7. If one was deleted, remove its row from `team.json` and go on: only that bot is created
+   and asked again.
 2. For each role whose `installed` is false, create the bot with exactly its name (if a bot with
    that name already exists, use it; never make a second one).
 3. Send each bot whose `ready` is false this first message, and nothing else:
@@ -108,7 +111,8 @@ skill.
    > then `<its skill>`. They are your instructions. Then reply with exactly the echo line written
    > under the rules of the team protocol, with your own name.
 
-   Do not tell the bot what the echo line says; its reply proves it read the rules. The echo has
+   Do not tell the bot what the echo line says: the check code in it comes from the rules file,
+   so a correct reply shows the rules reached the bot. The echo has
    the form `Ready: <name>, rules 1-<n> received, check <code>`.
 4. Put each bot's reply, exactly as it came, in `team.json`: one row per role,
    `{"role": "<role>", "name": "<bot name>", "reply": "<its reply>"}`, replacing that role's old

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brava-treasury 0.1.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:8870556cc6948027ab6a528d8e86869201f10c6bf7c4fc2c20fc0529b78f3a84
+// sha256:8ef08b8fcfe0812ec933c5309b21dcaf750a868ad3d49e604e677a68285cba94
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4677,6 +4677,13 @@ function runAppendJournal(request, deps) {
       next: "write the event as a journal-event.v1 file at that path, then run journal append again"
     });
   }
+  if (!read.ok && read.problem === "unreadable") {
+    return makeError("INVALID_INPUT", {
+      message: `The event file at ${eventPath} exists but cannot be read.`,
+      missing: ["--event"],
+      next: "make the event file readable by this tool, then run journal append again"
+    });
+  }
   const parsed = read.ok ? journalEventV1.safeParse(read.value) : void 0;
   if (!parsed || !parsed.success) {
     return makeError("INVALID_INPUT", {
@@ -5045,6 +5052,13 @@ function runTeamStatus(request, deps) {
       message: `No team file at ${teamPath}.`,
       missing: ["--team"],
       next: "follow treasury.md: the installer writes the team file, then run team status again"
+    });
+  }
+  if (!read.ok && read.problem === "unreadable") {
+    return makeError("INVALID_INPUT", {
+      message: `The team file at ${teamPath} exists but cannot be read.`,
+      missing: ["--team"],
+      next: "make the team file readable by this tool, then run team status again"
     });
   }
   const parsed = read.ok ? teamFileV1.safeParse(read.value) : void 0;
