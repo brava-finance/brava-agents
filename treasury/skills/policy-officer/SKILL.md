@@ -132,6 +132,7 @@ exactly that folder:
 node /workspace/brava/agents/treasury/brava-treasury.mjs policy-check --mandate /workspace/brava/mandate.json --snapshot <review>/snapshot.json --proposal <review>/decision.json
 ```
 
-Send the Treasury Lead the review folder, `pass`, and every rule with its `result`, `actual` and
+Send the Treasury Lead the review folder, the `version` of `/workspace/brava/mandate.json` you
+checked against, `pass`, and every rule with its `result`, `actual` and
 `limit`. A rule whose result is `unknown` is not a pass: say "Brava did not return" what the rule
 needs.

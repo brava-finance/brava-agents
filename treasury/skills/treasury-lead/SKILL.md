@@ -42,8 +42,8 @@ Do each step that is not done yet; say "already done" for the rest.
 1. If the journal has no line of type `install` (look for `"type":"install"` in
    `/workspace/brava/journal.jsonl`), write an `install` event.
 2. If `/workspace/brava/mandate.json` does not exist, run "The policy" below with the client.
-3. If no folder in `/workspace/brava/reviews/` holds a `decision.json` with `"ok": true`, run
-   "The weekly review" below once.
+3. If the journal has no line of type `review-done` (written when a review's result reached the
+   client), run "The weekly review" below once.
 4. If all five routines below exist, skip this step. Otherwise ask the client's time zone, then
    create these routines, read and report only, at those times in the client's time zone. Skip
    any that already exists under the same name:
@@ -87,7 +87,8 @@ Do each step that is not done yet; say "already done" for the rest.
    same folder again and go back to step 3: a check counts only against the active policy.
    Only on the client's own "go" in this chat, send the Allocator: "Save the change of review
    `<review folder>`. Its decision says REBALANCE, the Policy Officer's check of this folder
-   passed, and the client said go in a live chat." If a newer review exists, ask the client again
+   passed against policy version `<version>`, and the client said go in a live chat." The
+   version is the one the Policy Officer named with its check. If a newer review exists, ask the client again
    about the newer one instead: a "go" belongs to the review it answered.
 5. Give the client the review link exactly as the Allocator returned it: "Open this link, press
    Simulate, then Sign with wallet. Saving moved no money; your signature does."

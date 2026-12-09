@@ -111,9 +111,9 @@ skill.
    > then `<its skill>`. They are your instructions. Then reply with exactly the echo line written
    > under the rules of the team protocol, with your own name.
 
-   Do not tell the bot what the echo line says: the check code in it comes from the rules file,
-   so a correct reply shows the rules reached the bot. The echo has
-   the form `Ready: <name>, rules 1-<n> received, check <code>`.
+   Do not tell the bot what the echo line says. The check code in it comes from the rules file;
+   `team status` checks the reply you record, not who wrote it, so record only what the bot itself
+   answered. The echo has the form `Ready: <name>, rules 1-<n> received, check <code>`.
 4. Put each bot's reply, exactly as it came, in `team.json`: one row per role,
    `{"role": "<role>", "name": "<bot name>", "reply": "<its reply>"}`, replacing that role's old
    row. Run `team status` again.
