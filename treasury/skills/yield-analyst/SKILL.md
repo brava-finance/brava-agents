@@ -43,7 +43,7 @@ The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, 
 4. Read the activity and save the whole answer as `<folder>/activity.json`:
 
    ```text
-   brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"]}
+   brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"], "limit": 50}
    ```
 
 5. Make the snapshot and the facts:

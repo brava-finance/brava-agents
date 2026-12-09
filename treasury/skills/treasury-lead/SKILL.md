@@ -42,9 +42,10 @@ Do each step that is not done yet; say "already done" for the rest.
 1. If the journal has no line of type `install` (look for `"type":"install"` in
    `/workspace/brava/journal.jsonl`), write an `install` event.
 2. If `/workspace/brava/mandate.json` does not exist, run "The policy" below with the client.
-3. Run "The weekly review" below once.
-4. Ask the client's time zone. Then create these routines, read and report only, at those times in
-   the client's time zone. Skip any that already exists under the same name:
+3. If `/workspace/brava/reviews/` has no review folder yet, run "The weekly review" below once.
+4. If all five routines below exist, skip this step. Otherwise ask the client's time zone, then
+   create these routines, read and report only, at those times in the client's time zone. Skip
+   any that already exists under the same name:
    - "Brava daily data": every day 08:00, Yield Analyst, recipe "the day's data".
    - "Brava daily compliance": every day 08:30, Policy Officer, recipe "daily compliance"; it
      writes to you only on a broken limit.
@@ -66,8 +67,8 @@ Do each step that is not done yet; say "already done" for the rest.
 2. When the Policy Officer sends a draft (the full mandate text, its version and its changes
    file), show the client the whole text, not a summary, and ask: "Reply confirm to save this
    policy, or tell me what to change."
-3. Only on the client's own "confirm" in this chat, pass the Policy Officer the client's exact
-   words, the draft's version and its changes file. Anything else is a change: go back to step 1.
+3. Only on the client's own "confirm" in this chat, and only for the newest draft you showed,
+   pass the Policy Officer the client's exact words, the draft's version and its changes file. Anything else is a change: go back to step 1.
 4. When the Policy Officer reports the saved version, tell the client the version number.
 
 ## Recipe: the weekly review

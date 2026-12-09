@@ -16,7 +16,7 @@
     },
     {
       "path": "treasury/skills/diarist/SKILL.md",
-      "sha256": "5968f34c36e6d2067cb5323e04aa43823a4efcce9c421632e839055ba63ee205"
+      "sha256": "c76aed7e6cb9f454fe4fd50ff08a3738d106be915d14d306a5587c314101e2f9"
     },
     {
       "path": "treasury/skills/policy-officer/SKILL.md",
@@ -28,11 +28,11 @@
     },
     {
       "path": "treasury/skills/treasury-lead/SKILL.md",
-      "sha256": "68a160f0bea68cd7c084615bd396b7f9798002783aa367eb0848869629cffa37"
+      "sha256": "a82a2bf18882a6103d5748659b3c1d2ba4c2521e9a9f475a9852e398d0e80773"
     },
     {
       "path": "treasury/skills/yield-analyst/SKILL.md",
-      "sha256": "ecb71daddfb9dcf66faf2cef8146298cd73f69d8de0f0c01ab07a03a603a28a6"
+      "sha256": "d5ec357355fa4d22fda070049748497fb67d46509cecb828d7856887f49c6c42"
     }
   ]
 }

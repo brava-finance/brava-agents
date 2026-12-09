@@ -55,7 +55,7 @@ finds what was missed.
    `/workspace/brava/in/<day>/activity-journal.json`:
 
    ```text
-   brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"]}
+   brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"], "limit": 50}
    ```
 
 2. Read `/workspace/brava/journal.jsonl`. For each saved, signed or finished change in the
