@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brava-treasury 0.1.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:8ef08b8fcfe0812ec933c5309b21dcaf750a868ad3d49e604e677a68285cba94
+// sha256:e178b0e403a228e59e35f1c1c1d2accf26fbb9da59e8eefb0ee107b1ec5b4418
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4474,6 +4474,15 @@ import fs from "fs";
 var diskFileProbe = {
   exists: (path) => fs.statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
 };
+var diskFileReader = {
+  readText: (path) => {
+    try {
+      return fs.statSync(path).isFile() ? fs.readFileSync(path, "utf8") : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+};
 
 // src/adapters/node/journal-writer.ts
 import fs2 from "fs";
@@ -4618,14 +4627,14 @@ function fieldsOf(contract) {
   return Object.entries(shape).filter(([field]) => field !== "schema");
 }
 function checkInput(label, contract, request) {
-  const missingFields = fieldsOf(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
-  if (missingFields.length > 0) {
+  const missingFields2 = fieldsOf(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
+  if (missingFields2.length > 0) {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
         message: `${label} is missing required flags.`,
-        missing: missingFields.map(flagOfField),
-        next: `pass ${missingFields.map((f) => `${flagOfField(f)} ${placeholderOfField(f)}`).join(" ")}`
+        missing: missingFields2.map(flagOfField),
+        next: `pass ${missingFields2.map((f) => `${flagOfField(f)} ${placeholderOfField(f)}`).join(" ")}`
       })
     };
   }
@@ -4760,9 +4769,9 @@ function saveableWeights(decision) {
   return { ok: true, weights: decision.weights };
 }
 function buildWritePayload(args) {
-  const weights = saveableWeights(args.decision);
-  if (!weights.ok) {
-    return weights;
+  const weights2 = saveableWeights(args.decision);
+  if (!weights2.ok) {
+    return weights2;
   }
   const waiting = changesOnStrategy(args.changes, args.strategyId)[0];
   if (waiting !== void 0) {
@@ -4780,7 +4789,7 @@ function buildWritePayload(args) {
       workspaceId: args.workspaceId,
       strategyId: args.strategyId,
       weights: {
-        slots: weights.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
+        slots: weights2.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
       },
       movements: []
     }
@@ -4918,6 +4927,648 @@ function runToWeights(request, deps) {
   });
 }
 
+// src/core/caps.ts
+var EPSILON2 = 1e-9;
+function round4(x) {
+  return Math.round(x * 1e4) / 1e4;
+}
+function includesNoCase(list, value) {
+  const wanted = value.toLowerCase();
+  return list.some((entry) => entry.toLowerCase() === wanted);
+}
+function capOf(policy, dimension, key) {
+  const cap2 = policy.caps[dimension];
+  if (!cap2) {
+    return void 0;
+  }
+  const same = dimension === "pool" ? (name) => name === key : (name) => name.toLowerCase() === key.toLowerCase();
+  const per = Object.entries(cap2.per ?? {}).find(([name]) => same(name));
+  return per ? per[1] : cap2.any;
+}
+function keyOf(pool, dimension) {
+  return dimension === "pool" ? pool.pool : pool[dimension];
+}
+
+// src/core/policy.ts
+var CAP_DIMENSIONS = ["pool", "protocol", "chain", "asset"];
+
+// src/core/compliance.ts
+function verdict(ok, unknownAs) {
+  if (ok === void 0) {
+    return unknownAs;
+  }
+  return ok ? "pass" : "fail";
+}
+var joined = (list) => list ? list.join(", ") : null;
+function universeRules(policy, pool, unknownAs) {
+  const { universe } = policy;
+  const id = pool.pool;
+  const rules = [
+    {
+      rule: `universe.status:${id}`,
+      result: verdict(pool.status === void 0 ? void 0 : pool.status === "active", unknownAs),
+      actual: pool.status ?? null,
+      limit: "active"
+    },
+    {
+      rule: `universe.asset:${id}`,
+      result: verdict(
+        universe.assets ? includesNoCase(universe.assets, pool.asset) : void 0,
+        unknownAs
+      ),
+      actual: pool.asset,
+      limit: joined(universe.assets)
+    },
+    {
+      rule: `universe.chain:${id}`,
+      result: verdict(
+        universe.chains ? includesNoCase(universe.chains, pool.chain) : void 0,
+        unknownAs
+      ),
+      actual: pool.chain,
+      limit: joined(universe.chains)
+    }
+  ];
+  const bannedProtocols = universe.bannedProtocols ?? [];
+  if (bannedProtocols.length > 0) {
+    rules.push({
+      rule: `universe.protocol:${id}`,
+      result: verdict(!includesNoCase(bannedProtocols, pool.protocol), unknownAs),
+      actual: pool.protocol,
+      limit: `not ${bannedProtocols.join(", ")}`
+    });
+  }
+  const bannedCurators = universe.bannedCurators ?? [];
+  if (bannedCurators.length > 0) {
+    const curator = pool.curator;
+    let ok;
+    if (curator === void 0) {
+      ok = void 0;
+    } else {
+      ok = curator === null || !includesNoCase(bannedCurators, curator);
+    }
+    rules.push({
+      rule: `universe.curator:${id}`,
+      result: verdict(ok, unknownAs),
+      actual: curator === void 0 ? null : curator ?? "none",
+      limit: `not ${bannedCurators.join(", ")}`
+    });
+  }
+  if (universe.minPoolTvlUsd !== void 0) {
+    const min = universe.minPoolTvlUsd;
+    rules.push({
+      rule: `universe.minPoolTvlUsd:${id}`,
+      result: verdict(pool.tvlUsd === void 0 ? void 0 : pool.tvlUsd >= min, unknownAs),
+      actual: pool.tvlUsd ?? null,
+      limit: min
+    });
+  }
+  return rules;
+}
+function limitRules(policy, weights2, pools, unknownAs) {
+  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
+  const weighted = weights2.filter((w) => w.pct > 0);
+  const rules = [];
+  for (const weight2 of weighted) {
+    const pool = byId.get(weight2.pool);
+    if (!pool) {
+      rules.push({
+        rule: `pool.known:${weight2.pool}`,
+        result: unknownAs,
+        actual: null,
+        limit: null
+      });
+      continue;
+    }
+    rules.push(...universeRules(policy, pool, unknownAs));
+  }
+  const someUnknown = weighted.some((w) => !byId.has(w.pool));
+  for (const dimension of CAP_DIMENSIONS) {
+    const sums = /* @__PURE__ */ new Map();
+    const names = /* @__PURE__ */ new Map();
+    for (const weight2 of weighted) {
+      const pool = byId.get(weight2.pool);
+      let key;
+      if (dimension === "pool") {
+        key = weight2.pool;
+      } else if (pool) {
+        key = keyOf(pool, dimension);
+      } else {
+        continue;
+      }
+      const folded = dimension === "pool" ? key : key.toLowerCase();
+      if (!names.has(folded)) {
+        const first = dimension === "pool" ? void 0 : pools.find((p) => keyOf(p, dimension).toLowerCase() === folded);
+        names.set(folded, first ? keyOf(first, dimension) : key);
+      }
+      sums.set(folded, (sums.get(folded) ?? 0) + weight2.pct);
+    }
+    for (const [folded, sum] of sums) {
+      const name = names.get(folded) ?? folded;
+      const limit = capOf(policy, dimension, name);
+      if (limit === void 0) {
+        continue;
+      }
+      let ok = sum <= limit + EPSILON2;
+      const actual = shown(sum, ok === false && round4(sum) <= limit);
+      if (dimension !== "pool" && someUnknown && ok) {
+        ok = void 0;
+      }
+      rules.push({
+        rule: `cap.${dimension}:${name}`,
+        result: verdict(ok, unknownAs),
+        actual,
+        limit
+      });
+    }
+  }
+  return rules;
+}
+function shown(exact, roundingHidesTheFail) {
+  return roundingHidesTheFail ? exact : round4(exact);
+}
+function checkHoldings(policy, holdings, pools) {
+  const rules = limitRules(policy, holdings, pools, "fail");
+  return { pass: rules.every((r) => r.result === "pass"), rules };
+}
+function checkProposal(policy, weights2, pools) {
+  const exactTotal = weights2.reduce((sum, w) => sum + w.pct, 0);
+  const totalOk = Math.abs(exactTotal - 100) <= EPSILON2;
+  const total = shown(exactTotal, !totalOk && round4(exactTotal) === 100);
+  const rules = [
+    {
+      rule: "weights.total",
+      result: totalOk ? "pass" : "fail",
+      actual: total,
+      limit: 100
+    },
+    ...limitRules(policy, weights2, pools, "unknown")
+  ];
+  return { pass: rules.every((r) => r.result === "pass"), rules };
+}
+
+// src/use-cases/read-decision-files.ts
+var percent = external_exports.number().finite().min(0).max(100);
+var texts = external_exports.array(external_exports.string());
+var cap = external_exports.object({ any: percent.optional(), per: external_exports.record(percent).optional() }).strict();
+var mandateFile = external_exports.object({
+  universe: external_exports.object({
+    assets: texts.optional(),
+    chains: texts.optional(),
+    bannedProtocols: texts.optional(),
+    bannedCurators: texts.optional(),
+    minPoolTvlUsd: external_exports.number().finite().optional()
+  }).strict().optional(),
+  caps: external_exports.object({
+    pool: cap.optional(),
+    protocol: cap.optional(),
+    chain: cap.optional(),
+    asset: cap.optional()
+  }).strict().optional(),
+  rebalance: external_exports.object({
+    yieldWindowDays: external_exports.number().int().min(1).optional(),
+    minGainPp: external_exports.number().finite().optional(),
+    // At most 100 years, so the TOO_SOON date can always be written.
+    minDaysBetweenMoves: external_exports.number().int().min(0).max(36500).optional(),
+    breachForcesMove: external_exports.boolean().optional()
+  }).strict().optional(),
+  // Top-level fields the engine knowingly ignores (identity, reporting, notes; risk is v0.2).
+  // Any other top-level key is refused, so a misspelled `caps` never means "no caps".
+  schema: external_exports.unknown().optional(),
+  client: external_exports.unknown().optional(),
+  version: external_exports.unknown().optional(),
+  status: external_exports.unknown().optional(),
+  confirmation: external_exports.unknown().optional(),
+  hash: external_exports.unknown().optional(),
+  risk: external_exports.unknown().optional(),
+  reporting: external_exports.unknown().optional(),
+  notes: external_exports.unknown().optional()
+}).strict();
+var weight = external_exports.object({ pool: external_exports.string(), pct: percent });
+var uniquePools = (list) => new Set(list.map((item) => item.pool)).size === list.length;
+var weights = external_exports.array(weight).refine(uniquePools, { message: "a pool id repeats" });
+var snapshotFile = external_exports.object({
+  portfolio: external_exports.object({
+    holdings: weights.refine(
+      (list) => list.reduce((sum, item) => sum + item.pct, 0) <= 100 + EPSILON2,
+      { message: "the holdings add up to more than 100%" }
+    ),
+    lastRebalanceAt: external_exports.string().datetime({ offset: true }).refine((time) => Number.isFinite(Date.parse(time)), { message: "not a real time" }).nullable().optional()
+  }),
+  pools: external_exports.array(
+    external_exports.object({
+      pool: external_exports.string(),
+      chain: external_exports.string(),
+      asset: external_exports.string(),
+      protocol: external_exports.string(),
+      curator: external_exports.string().nullable().optional(),
+      status: external_exports.enum(["active", "paused", "closed"]).optional(),
+      apyPct: external_exports.number().finite().optional(),
+      tvlUsd: external_exports.number().finite().optional()
+    })
+  ).refine(uniquePools, { message: "a pool id repeats" })
+});
+var proposalFile = external_exports.object({ weights });
+var FILE_FLAGS = [
+  { field: "mandate", flag: "--mandate", from: "brava-treasury mandate set" },
+  { field: "snapshot", flag: "--snapshot", from: "brava-treasury snapshot" },
+  { field: "proposal", flag: "--proposal", from: "brava-treasury decide" }
+];
+function toCap(input) {
+  return input ? { any: input.any, per: input.per } : void 0;
+}
+function toPolicy(mandate) {
+  const caps = {};
+  for (const dimension of CAP_DIMENSIONS) {
+    const value = toCap(mandate.caps?.[dimension]);
+    if (value) {
+      caps[dimension] = value;
+    }
+  }
+  return {
+    universe: { ...mandate.universe },
+    caps,
+    rebalance: { ...mandate.rebalance }
+  };
+}
+function parse(text, shape) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: "it is not JSON" };
+  }
+  const parsed = shape.safeParse(json);
+  if (parsed.success) {
+    return { ok: true, value: parsed.data };
+  }
+  const reason = parsed.error.issues.map((issue) => `${issue.path.join(".") || "the file"}: ${issue.message}`).join("; ");
+  return { ok: false, reason };
+}
+function readDecisionFiles(label, paths, reader) {
+  const wanted = FILE_FLAGS.filter((file) => paths[file.field] !== void 0);
+  const read = wanted.map((file) => ({ ...file, text: reader.readText(paths[file.field] ?? "") }));
+  const missing = read.filter((file) => file.text === void 0);
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${label} cannot find the files for ${missing.map((f) => f.flag).join(", ")}.`,
+        missing: missing.map((f) => f.flag),
+        next: `create them first: ${missing.map((f) => `${f.flag} with ${f.from}`).join("; ")}`
+      })
+    };
+  }
+  const text = (field) => read.find((file) => file.field === field)?.text ?? "";
+  const mandate = parse(text("mandate"), mandateFile);
+  const snapshot = parse(text("snapshot"), snapshotFile);
+  const proposal = paths.proposal === void 0 ? void 0 : parse(text("proposal"), proposalFile);
+  const invalid = [
+    { flag: "--mandate", result: mandate },
+    { flag: "--snapshot", result: snapshot },
+    { flag: "--proposal", result: proposal }
+  ].flatMap(({ flag, result }) => result && !result.ok ? [{ flag, reason: result.reason }] : []);
+  if (invalid.length > 0 || !mandate.ok || !snapshot.ok || proposal && !proposal.ok) {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${label} cannot read ${invalid.map((f) => `${f.flag} (${f.reason})`).join(", ")}.`,
+        missing: invalid.map((f) => f.flag),
+        next: `fix ${invalid.map((f) => f.flag).join(" ")}: each must be a JSON file of the right shape`
+      })
+    };
+  }
+  return {
+    ok: true,
+    files: {
+      policy: toPolicy(mandate.value),
+      portfolio: {
+        holdings: snapshot.value.portfolio.holdings,
+        lastRebalanceAt: snapshot.value.portfolio.lastRebalanceAt
+      },
+      pools: snapshot.value.pools,
+      proposal: proposal?.ok ? proposal.value.weights : void 0
+    }
+  };
+}
+
+// src/use-cases/check-compliance.ts
+function runComply(request, deps) {
+  const checked = checkInput("comply", complyInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const read = readDecisionFiles("comply", checked.input, deps.reader);
+  if (!read.ok) {
+    return read.error;
+  }
+  const { policy, portfolio, pools } = read.files;
+  const result = checkHoldings(policy, portfolio.holdings, pools);
+  return checkOutput("comply", complyOutput, {
+    schema: "comply.output.v1",
+    ok: true,
+    pass: result.pass,
+    rules: result.rules
+  });
+}
+
+// src/use-cases/check-proposal.ts
+function runPolicyCheck(request, deps) {
+  const checked = checkInput("policy-check", policyCheckInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const read = readDecisionFiles("policy-check", checked.input, deps.reader);
+  if (!read.ok) {
+    return read.error;
+  }
+  const { policy, pools, proposal } = read.files;
+  const result = checkProposal(policy, proposal ?? [], pools);
+  return checkOutput("policy-check", policyCheckOutput, {
+    schema: "policy-check.output.v1",
+    ok: true,
+    pass: result.pass,
+    rules: result.rules
+  });
+}
+
+// src/core/allocate.ts
+var FULL = 1e4;
+function capHundredths(cap2) {
+  return Math.floor(cap2 * 100 + 1e-9);
+}
+function byYield(a, b) {
+  const diff = (b.apyPct ?? 0) - (a.apyPct ?? 0);
+  if (diff !== 0) {
+    return diff;
+  }
+  if (a.pool === b.pool) {
+    return 0;
+  }
+  return a.pool < b.pool ? -1 : 1;
+}
+function allocate(policy, eligible) {
+  const used = /* @__PURE__ */ new Map();
+  const usedKey = (pool, dimension) => dimension === "pool" ? `pool:${pool.pool}` : `${dimension}:${keyOf(pool, dimension).toLowerCase()}`;
+  let left = FULL;
+  const weights2 = [];
+  for (const pool of [...eligible].sort(byYield)) {
+    if (left === 0) {
+      break;
+    }
+    let room = left;
+    for (const dimension of CAP_DIMENSIONS) {
+      const cap2 = capOf(policy, dimension, keyOf(pool, dimension));
+      if (cap2 !== void 0) {
+        const taken = used.get(usedKey(pool, dimension)) ?? 0;
+        room = Math.min(room, Math.max(0, capHundredths(cap2) - taken));
+      }
+    }
+    if (room <= 0) {
+      continue;
+    }
+    for (const dimension of CAP_DIMENSIONS) {
+      const key = usedKey(pool, dimension);
+      used.set(key, (used.get(key) ?? 0) + room);
+    }
+    left -= room;
+    weights2.push({ pool: pool.pool, pct: room / 100 });
+  }
+  return left === 0 ? { ok: true, weights: weights2 } : { ok: false };
+}
+
+// src/core/eligibility.ts
+function exclusionOf(policy, pool) {
+  const { universe } = policy;
+  if (pool.status === void 0) {
+    return "UNKNOWN_STATUS";
+  }
+  if (pool.status === "paused") {
+    return "POOL_PAUSED";
+  }
+  if (pool.status === "closed") {
+    return "POOL_CLOSED";
+  }
+  if (!includesNoCase(universe.assets ?? [], pool.asset)) {
+    return "ASSET_NOT_ALLOWED";
+  }
+  if (!includesNoCase(universe.chains ?? [], pool.chain)) {
+    return "CHAIN_NOT_ALLOWED";
+  }
+  if (includesNoCase(universe.bannedProtocols ?? [], pool.protocol)) {
+    return "PROTOCOL_BANNED";
+  }
+  const bannedCurators = universe.bannedCurators ?? [];
+  if (bannedCurators.length > 0) {
+    if (pool.curator === void 0) {
+      return "UNKNOWN_CURATOR";
+    }
+    if (pool.curator !== null && includesNoCase(bannedCurators, pool.curator)) {
+      return "CURATOR_BANNED";
+    }
+  }
+  if (universe.minPoolTvlUsd !== void 0) {
+    if (pool.tvlUsd === void 0) {
+      return "UNKNOWN_TVL";
+    }
+    if (pool.tvlUsd < universe.minPoolTvlUsd) {
+      return "POOL_TOO_SMALL";
+    }
+  }
+  if (pool.apyPct === void 0) {
+    return "UNKNOWN_YIELD";
+  }
+  return void 0;
+}
+function eligiblePools(policy, pools) {
+  const result = { eligible: [], excluded: [] };
+  for (const pool of pools) {
+    const reason = exclusionOf(policy, pool);
+    if (reason === void 0) {
+      result.eligible.push(pool);
+    } else {
+      result.excluded.push({ pool: pool.pool, reason });
+    }
+  }
+  return result;
+}
+
+// src/core/decide.ts
+var DAY_MS = 864e5;
+var YIELD_WINDOW_DAYS = 30;
+function insufficient(reason, missing, flip, gainPp = null) {
+  return { outcome: "INSUFFICIENT_DATA", reason, weights: [], gainPp, flip, missing };
+}
+function missingFields(policy) {
+  const missing = [];
+  if (policy.universe.assets === void 0) {
+    missing.push("mandate.universe.assets");
+  }
+  if (policy.universe.chains === void 0) {
+    missing.push("mandate.universe.chains");
+  }
+  if (policy.rebalance.minGainPp === void 0) {
+    missing.push("mandate.rebalance.minGainPp");
+  }
+  if (policy.rebalance.minDaysBetweenMoves === void 0) {
+    missing.push("mandate.rebalance.minDaysBetweenMoves");
+  }
+  if (policy.rebalance.breachForcesMove === void 0) {
+    missing.push("mandate.rebalance.breachForcesMove");
+  }
+  return missing.sort();
+}
+function yieldOf(weights2, byId) {
+  return weights2.reduce((sum, w) => sum + w.pct * (byId.get(w.pool)?.apyPct ?? 0) / 100, 0);
+}
+function sameWeights(a, b) {
+  const asSet = (ws) => new Set(ws.filter((w) => w.pct > 0).map((w) => `${w.pool}\0${Math.round(w.pct * 100)}`));
+  const left = asSet(a);
+  const right = asSet(b);
+  return left.size === right.size && [...left].every((entry) => right.has(entry));
+}
+function decide(policy, portfolio, pools, now) {
+  const missing = missingFields(policy);
+  const { minGainPp, minDaysBetweenMoves, breachForcesMove } = policy.rebalance;
+  if (missing.length > 0 || minGainPp === void 0 || minDaysBetweenMoves === void 0 || breachForcesMove === void 0) {
+    return insufficient(
+      "MISSING_FIELD",
+      missing,
+      `a mandate with ${missing.join(", ")} would let the engine decide`
+    );
+  }
+  const windowDays = policy.rebalance.yieldWindowDays ?? YIELD_WINDOW_DAYS;
+  if (windowDays !== YIELD_WINDOW_DAYS) {
+    return insufficient(
+      "YIELD_WINDOW_UNAVAILABLE",
+      [`snapshot.pools[].apy${windowDays}d`],
+      "a 30-day yield window would let the engine decide"
+    );
+  }
+  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
+  const held = portfolio.holdings.filter((w) => w.pct > 0);
+  const unknownHeld = held.filter((w) => byId.get(w.pool)?.apyPct === void 0);
+  if (unknownHeld.length > 0) {
+    return insufficient(
+      "MISSING_POOL_DATA",
+      unknownHeld.map((w) => `snapshot.pools.${w.pool}`),
+      "data for every held pool would let the engine decide"
+    );
+  }
+  const target = allocate(policy, eligiblePools(policy, pools).eligible);
+  if (!target.ok) {
+    return insufficient(
+      "NOT_ENOUGH_POOLS",
+      [],
+      "more pools that pass the filters, or wider caps, would let 100% be placed"
+    );
+  }
+  const gainPp = round4(yieldOf(target.weights, byId) - yieldOf(portfolio.holdings, byId));
+  const hold = (reason, flip) => ({
+    outcome: "HOLD",
+    reason,
+    weights: held.map((w) => ({ pool: w.pool, pct: w.pct })),
+    gainPp,
+    flip,
+    missing: []
+  });
+  const historyUnknown = portfolio.lastRebalanceAt === void 0;
+  const unknownHistory = () => insufficient(
+    "UNKNOWN_REBALANCE_HISTORY",
+    ["snapshot.portfolio.lastRebalanceAt"],
+    "a known last rebalance date would let the engine decide",
+    gainPp
+  );
+  const unforced = () => {
+    if (sameWeights(target.weights, held)) {
+      return hold(
+        "AT_TARGET",
+        "a pool with a higher 30-day yield within the caps would give REBALANCE"
+      );
+    }
+    if (gainPp < minGainPp) {
+      return hold(
+        "GAIN_BELOW_MINIMUM",
+        `a gain of at least ${String(minGainPp)} points would give REBALANCE`
+      );
+    }
+    const last = portfolio.lastRebalanceAt;
+    if (typeof last === "string") {
+      const lastMs = new Date(last).getTime();
+      const waitMs = minDaysBetweenMoves * DAY_MS;
+      if (new Date(now).getTime() - lastMs < waitMs) {
+        return hold(
+          "TOO_SOON",
+          `from ${new Date(lastMs + waitMs).toISOString()} the same data would give REBALANCE`
+        );
+      }
+    }
+    if (historyUnknown) {
+      return unknownHistory();
+    }
+    return {
+      outcome: "REBALANCE",
+      reason: "GAIN_ABOVE_MINIMUM",
+      weights: target.weights,
+      gainPp,
+      flip: `a gain below ${String(minGainPp)} points would give HOLD`,
+      missing: []
+    };
+  };
+  const knownBreach = checkHoldings(policy, portfolio.holdings, pools).rules.some(
+    (rule) => rule.result === "fail" && rule.actual !== null
+  );
+  if (breachForcesMove && knownBreach) {
+    if (historyUnknown) {
+      return unknownHistory();
+    }
+    return {
+      outcome: "REBALANCE",
+      reason: "LIMIT_BREACH",
+      weights: target.weights,
+      gainPp,
+      flip: `holding within every limit would give ${unforced().outcome}`,
+      missing: []
+    };
+  }
+  return unforced();
+}
+
+// src/use-cases/decide-rebalance.ts
+function runDecide(request, deps) {
+  const checked = checkInput("decide", decideInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  if (!Number.isFinite(Date.parse(checked.input.now))) {
+    return makeError("INVALID_INPUT", {
+      message: `decide got --now ${checked.input.now}, which is not a real time.`,
+      missing: ["--now"],
+      next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
+    });
+  }
+  const read = readDecisionFiles(
+    "decide",
+    { mandate: checked.input.mandate, snapshot: checked.input.snapshot },
+    deps.reader
+  );
+  if (!read.ok) {
+    return read.error;
+  }
+  const { policy, portfolio, pools } = read.files;
+  const decision = decide(policy, portfolio, pools, checked.input.now);
+  return checkOutput("decide", decideOutput, {
+    schema: "decide.output.v1",
+    ok: true,
+    outcome: decision.outcome,
+    reason: decision.reason,
+    weights: decision.weights,
+    gainPp: decision.gainPp,
+    flip: decision.flip,
+    missing: decision.missing
+  });
+}
+
 // data/workspace-files.json
 var workspace_files_default = [
   { name: "account.json", from: "brava_account (depth 3)" },
@@ -4935,9 +5586,9 @@ function pathInFolder(dir, name) {
   return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
 }
 function isNodeSupported(nodeVersion, minimum = MINIMUM_NODE) {
-  const parse = (version) => version.replace(/^v/, "").split(".").map(Number);
-  const have = parse(nodeVersion);
-  const need = parse(minimum);
+  const parse2 = (version) => version.replace(/^v/, "").split(".").map(Number);
+  const have = parse2(nodeVersion);
+  const need = parse2(minimum);
   for (let i = 0; i < need.length; i++) {
     const a = have[i] ?? 0;
     const b = need[i] ?? 0;
@@ -5138,16 +5789,16 @@ function runVerifyChange(request, deps) {
   if (!decision.ok) {
     return decision.error;
   }
-  const weights = saveableWeights(decision.decision);
-  if (!weights.ok) {
-    return weights.error;
+  const weights2 = saveableWeights(decision.decision);
+  if (!weights2.ok) {
+    return weights2.error;
   }
   const changes = readChanges(deps.changes, readBack, workspace, "--read-back");
   if (!changes.ok) {
     return changes.error;
   }
   const compared = compareSavedChange({
-    weights: weights.weights,
+    weights: weights2.weights,
     strategyId: strategy,
     changes: changes.changes
   });
@@ -5162,6 +5813,9 @@ function runVerifyChange(request, deps) {
 // src/use-cases/index.ts
 var USE_CASES = {
   doctor: runDoctor,
+  comply: runComply,
+  decide: runDecide,
+  "policy-check": runPolicyCheck,
   "journal-append": runAppendJournal,
   "team-status": runTeamStatus,
   "to-weights": runToWeights,
@@ -5180,7 +5834,7 @@ function runNotImplemented(command, request) {
     errorV1,
     makeError("NOT_IMPLEMENTED", {
       message: `${label} is not built yet.`,
-      next: "this command is not built yet; only doctor works in this version"
+      next: `this command is not built yet; these work in this version: ${Object.keys(USE_CASES).join(", ")}`
     })
   );
 }
@@ -5273,7 +5927,8 @@ function main() {
       files: diskFileProbe,
       json: diskJsonFiles,
       changes: fileChangeReader(diskJsonFiles),
-      journal: diskJournalWriter
+      journal: diskJournalWriter,
+      reader: diskFileReader
     });
     process.stdout.write(result.stdout);
     process.exitCode = result.exitCode;

@@ -8,7 +8,7 @@
     },
     {
       "path": "treasury/brava-treasury.mjs",
-      "sha256": "96e091b1e189e2915b171fc352bce3548eb8436bed57a612ac45be4ea50722b5"
+      "sha256": "dc2355dfb103569b3cd3ac8639ac15af4dac9f1338f1848d34eac0c49859341f"
     },
     {
       "path": "treasury/skills/allocator/SKILL.md",
