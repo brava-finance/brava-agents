@@ -139,6 +139,12 @@ node brava-treasury.mjs doctor
 
 The CLI is written and tested in Brava's private monorepo. The copy here is generated, never edited by hand: its header carries the SHA-256 of its body, and the **Treasury CLI check** workflow (`scripts/check-treasury.mjs`) fails when the two differ or `doctor` does not run. A workflow in the monorepo compares this copy with its own build.
 
+## The treasury team
+
+[`treasury.md`](treasury.md) is the message a client pastes into Grok Bot to install the Brava Treasury Team: five bots that run a small treasury's weekly routine on top of Brava, with `brava-treasury` computing every number and the client signing every change in the Brava app. It clones this repository at a pinned tag (`treasury-v<version>`, named in the message) into `/workspace/brava/agents`. Each bot reads [`treasury/skills/team-protocol/SKILL.md`](treasury/skills/team-protocol/SKILL.md) and its own recipe in `treasury/skills/<role>/SKILL.md`. These skills live under `treasury/`, not `skills/`, so the plugins do not ship them.
+
+All of it is generated in the monorepo, like the CLI. [`treasury/manifest.json`](treasury/manifest.json) lists the SHA-256 of every generated file; the **Treasury CLI check** fails when a file differs from it or a skill is not listed.
+
 ## Publishing a release
 
 The MCP Registry entry is published from this repository by GitHub Actions, never by hand.
@@ -162,7 +168,10 @@ The registry accepts `io.github.brava-finance/*` only from this organisation: fr
 | `skills/brava/` | The `brava` skill, generated from the server |
 | `scripts/sync-skill.mjs` | Regenerates `skills/brava/`, or checks it against the server |
 | `treasury/brava-treasury.mjs` | The `brava-treasury` CLI, generated from the monorepo |
-| `scripts/check-treasury.mjs` | Checks the CLI's header hash and that `doctor` runs |
+| `treasury.md` | The treasury team's install message, generated from the monorepo |
+| `treasury/skills/` | The treasury team's skills, generated from the monorepo |
+| `treasury/manifest.json` | The SHA-256 of every generated treasury file |
+| `scripts/check-treasury.mjs` | Checks the CLI's header hash, that `doctor` runs, and every treasury file against the manifest |
 | `.github/workflows/` | The skill drift check, the treasury CLI check, the listing check and the MCP Registry publishing workflow |
 | `listing/` | The listing kit: the copy, the xAI and OpenAI forms, and a check of every field's length |
 | `assets/` | The logo |

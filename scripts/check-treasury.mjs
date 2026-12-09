@@ -10,7 +10,10 @@
 //   1. the header: line 1 is the shebang, line 2 names the version, line 3 is `// sha256:<hex>`,
 //      and that hash equals the SHA-256 of every byte after line 3 (a hand edit breaks it);
 //   2. the file runs: `doctor` in an empty temporary folder exits 0 and prints a
-//      `doctor.output.v1` answer with `ok: true` and the header's version.
+//      `doctor.output.v1` answer with `ok: true` and the header's version;
+//   3. the treasury team's other generated files (treasury.md, treasury/skills/**) match
+//      treasury/manifest.json: every listed file exists with that SHA-256, every file under
+//      treasury/skills/ is listed, and the manifest's tag is the one treasury.md clones.
 //
 //   node scripts/check-treasury.mjs    exit 1 on any failure, with the reason
 import { spawnSync } from 'node:child_process';
@@ -22,6 +25,8 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI_PATH = path.join(REPO_ROOT, 'treasury', 'brava-treasury.mjs');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'treasury', 'manifest.json');
+const SKILLS_DIR = path.join(REPO_ROOT, 'treasury', 'skills');
 
 function fail(reason) {
   process.stderr.write(`treasury/brava-treasury.mjs: ${reason}\n`);
@@ -98,6 +103,54 @@ try {
     fail(`doctor says version ${answer.version}, the header says ${version}`);
   }
   process.stdout.write(`treasury/brava-treasury.mjs ${version}: header hash ok, doctor ok (Node ${process.version})\n`);
+  checkManifest();
 } finally {
   fs.rmSync(folder, { recursive: true, force: true });
+}
+
+/** Checks treasury.md and treasury/skills/** against treasury/manifest.json (a hand edit breaks a hash). */
+function checkManifest() {
+  if (!fs.existsSync(MANIFEST_PATH)) {
+    fail('treasury/manifest.json is missing');
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+  } catch {
+    fail('treasury/manifest.json is not JSON');
+  }
+  if (manifest.schema !== 'treasury-manifest.v1' || !Array.isArray(manifest.files)) {
+    fail('treasury/manifest.json is not a treasury-manifest.v1 file');
+  }
+  const listed = new Set();
+  for (const file of manifest.files) {
+    const full = path.join(REPO_ROOT, file.path);
+    if (!fs.existsSync(full)) {
+      fail(`${file.path} is listed in the manifest but missing`);
+    }
+    const sha = createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+    if (sha !== file.sha256) {
+      fail(
+        `${file.path} differs from the manifest: it was edited by hand. ` +
+          'Regenerate it from the monorepo with `pnpm --filter @brava/treasury sync:public <this repo>`.'
+      );
+    }
+    listed.add(file.path);
+  }
+  for (const entry of fs.readdirSync(SKILLS_DIR, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) {
+      const relative = path
+        .relative(REPO_ROOT, path.join(entry.parentPath ?? entry.path, entry.name))
+        .split(path.sep)
+        .join('/');
+      if (!listed.has(relative)) {
+        fail(`${relative} is not in treasury/manifest.json: only the monorepo sync writes this folder`);
+      }
+    }
+  }
+  const install = fs.readFileSync(path.join(REPO_ROOT, 'treasury.md'), 'utf8');
+  if (!install.includes(`--branch ${manifest.tag} `)) {
+    fail(`treasury.md does not clone the manifest's tag ${manifest.tag}`);
+  }
+  process.stdout.write(`treasury.md and treasury/skills: ${listed.size} files match the manifest (tag ${manifest.tag})\n`);
 }

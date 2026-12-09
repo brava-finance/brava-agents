@@ -1,8 +1,8 @@
 name: Treasury CLI check
 
 # treasury/brava-treasury.mjs is a generated copy of the brava-treasury CLI, built in Brava's private
-# monorepo (packages/treasury). This check fails when the file was edited by hand (its body no longer
-# matches the SHA-256 in its header) or cannot run `doctor` with Node alone.
+# monorepo (packages/treasury), with treasury.md, treasury/skills/ and treasury/manifest.json. This check fails when the CLI was edited by hand (its body no longer
+# matches the SHA-256 in its header), a file differs from the manifest, or the CLI cannot run `doctor` with Node alone.
 # Fix it by syncing from the monorepo (`pnpm --filter @brava/treasury sync:public <this repo>`),
 # never by editing the copy. The monorepo's own workflow compares this copy with its build.
 

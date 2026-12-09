@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brava-treasury 0.1.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:7a0e0dd23e605fa1ca30e98959bc1d6370caf614445de3afbd602cdee8860424
+// sha256:b3fc92e9ba466015a6e064e4d7e8a79a9727c5a5b419e7a643f23f061ab1ba84
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4103,19 +4103,46 @@ var policyCheckOutput = outputContract("policy-check", {
     }).strict()
   )
 });
-var toWeightsInput = inputContract("to-weights", { decision: filePath });
-var toWeightsOutput = outputContract("to-weights", {
-  payload: external_exports.record(external_exports.unknown()).describe("The target write payload (pinned in TT-5).")
+var bravaId = (what) => external_exports.string().min(1).describe(`The ${what} id, from brava_account.`);
+var toWeightsInput = inputContract("to-weights", {
+  decision: filePath,
+  account: filePath.describe(
+    "A path to a file: the brava_account answer with include changes, saved as it came, read just before saving."
+  ),
+  workspace: bravaId("workspace"),
+  strategy: bravaId("strategy")
 });
+var pinnedSlot = external_exports.object({
+  kind: external_exports.literal("pinned"),
+  poolSlug: external_exports.string().min(1),
+  weight: external_exports.number().min(0).max(100)
+}).strict();
+var targetWritePayload = external_exports.object({
+  workspaceId: external_exports.string().min(1),
+  strategyId: external_exports.string().min(1),
+  weights: external_exports.object({ slots: external_exports.array(pinnedSlot).min(1) }).strict(),
+  movements: external_exports.array(external_exports.unknown()).max(0).describe("Always []: the Allocator saves weights only.")
+}).strict().describe("The brava_target_write arguments, sent as they are.");
+var toWeightsOutput = outputContract("to-weights", { payload: targetWritePayload });
 var leafValue = external_exports.union([external_exports.number(), external_exports.string(), external_exports.boolean(), external_exports.null()]);
 var verifyChangeInput = inputContract("verify-change", {
   decision: filePath,
-  readBack: filePath
+  readBack: filePath.describe(
+    "A path to a file: the brava_account answer with include changes, saved as it came, read just after saving."
+  ),
+  workspace: bravaId("workspace"),
+  strategy: bravaId("strategy")
 });
 var verifyChangeOutput = outputContract("verify-change", {
   match: external_exports.boolean().describe("True exactly when differences is empty."),
   differences: external_exports.array(
-    external_exports.object({ path: external_exports.string(), expected: leafValue, actual: leafValue }).strict()
+    external_exports.object({
+      path: external_exports.string().describe(
+        "What differs: weights.<poolSlug>, weights.(unnamed pool), movements, withdrawalCancels or change (no change, or more than one)."
+      ),
+      expected: leafValue,
+      actual: leafValue
+    }).strict()
   )
 }).refine((answer) => answer.match === (answer.differences.length === 0), {
   message: "match must be true exactly when differences is empty.",
@@ -4149,7 +4176,9 @@ var ERROR_CODES = [
   "INVALID_INPUT",
   "UNKNOWN_COMMAND",
   "NOT_IMPLEMENTED",
-  "INTERNAL_ERROR"
+  "INTERNAL_ERROR",
+  // BRV-3080: another change waits for a signature on the strategy; the save would replace it.
+  "CHANGE_WAITING"
 ];
 var errorV1 = external_exports.object({
   schema: external_exports.literal("error.v1"),
@@ -4374,10 +4403,108 @@ var CONTRACTS = Object.fromEntries([
   ["error.v1", errorV1]
 ]);
 
+// src/adapters/files/change-reader.ts
+var changeRow = external_exports.object({
+  targetId: external_exports.string(),
+  strategyId: external_exports.string().nullable(),
+  state: external_exports.string(),
+  updatedAt: external_exports.string(),
+  updatedBy: external_exports.string(),
+  // A pool missing from Brava's catalogue comes back with a null slug.
+  weights: external_exports.array(external_exports.object({ poolSlug: external_exports.string().nullable(), weightPct: external_exports.number() })).nullable(),
+  movements: external_exports.array(external_exports.unknown()),
+  // Present only when the change cancels pending withdrawal requests.
+  withdrawalCancels: external_exports.array(external_exports.unknown()).optional()
+});
+var accountEnvelope = external_exports.object({
+  data: external_exports.object({ workspaces: external_exports.array(external_exports.unknown()) }),
+  unavailable: external_exports.array(external_exports.object({ path: external_exports.string() }))
+});
+var workspaceRow = external_exports.object({ id: external_exports.string(), changes: external_exports.unknown().optional() });
+var coversChanges = (path, index) => {
+  const row = `data.workspaces[${index}]`;
+  return path === row || path === `${row}.changes` || path.startsWith(`${row}.changes[`);
+};
+function fileChangeReader(json) {
+  return {
+    read: (path, workspaceId) => {
+      const file = json.read(path);
+      if (!file.ok) {
+        return file;
+      }
+      const answer = accountEnvelope.safeParse(file.value);
+      if (!answer.success) {
+        return { ok: false, problem: "not_account_answer" };
+      }
+      const index = answer.data.data.workspaces.findIndex((w) => {
+        const row2 = workspaceRow.safeParse(w);
+        return row2.success && row2.data.id === workspaceId;
+      });
+      if (index === -1) {
+        return { ok: false, problem: "workspace_not_found" };
+      }
+      const row = workspaceRow.parse(answer.data.data.workspaces[index]);
+      if (!Array.isArray(row.changes)) {
+        return { ok: false, problem: "changes_not_included" };
+      }
+      if (answer.data.unavailable.some((entry) => coversChanges(entry.path, index))) {
+        return { ok: false, problem: "changes_incomplete" };
+      }
+      const rows = external_exports.array(changeRow).safeParse(row.changes);
+      if (!rows.success) {
+        return { ok: false, problem: "not_account_answer" };
+      }
+      const changes = rows.data.map((c) => ({
+        targetId: c.targetId,
+        strategyId: c.strategyId,
+        state: c.state,
+        updatedAt: c.updatedAt,
+        updatedBy: c.updatedBy,
+        weights: c.weights,
+        movementCount: c.movements.length,
+        withdrawalCancelCount: c.withdrawalCancels?.length ?? 0
+      }));
+      return { ok: true, changes };
+    }
+  };
+}
+
 // src/adapters/node/files.ts
 import fs from "fs";
 var diskFileProbe = {
   exists: (path) => fs.statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+};
+
+// src/adapters/node/journal-writer.ts
+import fs2 from "fs";
+var diskJournalWriter = {
+  append: (path, text) => {
+    try {
+      fs2.appendFileSync(path, text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+};
+
+// src/adapters/node/json-files.ts
+import fs3 from "fs";
+var diskJsonFiles = {
+  read: (path) => {
+    let text;
+    try {
+      text = fs3.readFileSync(path, "utf8");
+    } catch (error) {
+      const code = error.code;
+      return { ok: false, problem: code === "ENOENT" ? "missing" : "unreadable" };
+    }
+    try {
+      return { ok: true, value: JSON.parse(text) };
+    } catch {
+      return { ok: false, problem: "not_json" };
+    }
+  }
 };
 
 // src/version.ts
@@ -4405,58 +4532,76 @@ function placeholderOfField(field) {
   if (field === "spec") {
     return "<name>";
   }
+  if (field === "workspace" || field === "strategy") {
+    return "<id>";
+  }
   return "<file>";
 }
 
-// data/workspace-files.json
-var workspace_files_default = [
-  { name: "account.json", from: "brava_account (depth 3)" },
-  { name: "markets.json", from: "brava_markets (with history)" },
-  { name: "activity.json", from: "brava_activity (last 30 days)" },
-  { name: "mandate.json", from: "brava-treasury mandate set" },
-  { name: "snapshot.json", from: "brava-treasury snapshot" },
-  { name: "team.json", from: "the team install (TT-6)" },
-  { name: "journal.jsonl", from: "brava-treasury journal append" }
+// src/contracts/team-files.ts
+var TEAM_ROLES = [
+  "lead",
+  "yield-analyst",
+  "policy-officer",
+  "allocator",
+  "diarist"
 ];
+var teamRole = external_exports.enum(TEAM_ROLES);
+var JOURNAL_EVENT_TYPES = [
+  "install",
+  "policy-draft",
+  "policy-saved",
+  "policy-restored",
+  "review-done",
+  "proposal-checked",
+  "change-saved",
+  "change-signed",
+  "routine-run",
+  "breach-found",
+  "note"
+];
+var teamFileV1 = external_exports.object({
+  schema: external_exports.literal("team.v1"),
+  tag: external_exports.string(),
+  workspace: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  strategy: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  bots: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string(), reply: external_exports.string() }).strict()).describe(
+    'One row per bot: its role, its name, its first reply as received ("" before it answers).'
+  )
+}).strict();
+var journalEventV1 = external_exports.object({
+  schema: external_exports.literal("journal-event.v1"),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
+var journalLineV1 = external_exports.object({
+  schema: external_exports.literal("journal-line.v1"),
+  at: external_exports.string(),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
 
-// src/core/doctor.ts
-var MINIMUM_NODE = "20.0.0";
-function pathInFolder(dir, name) {
-  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
-}
-function isNodeSupported(nodeVersion, minimum = MINIMUM_NODE) {
-  const parse = (version) => version.replace(/^v/, "").split(".").map(Number);
-  const have = parse(nodeVersion);
-  const need = parse(minimum);
-  for (let i = 0; i < need.length; i++) {
-    const a = have[i] ?? 0;
-    const b = need[i] ?? 0;
-    if (Number.isNaN(a)) {
-      return false;
-    }
-    if (a !== b) {
-      return a > b;
-    }
+// src/core/journal.ts
+var SUMMARY_MAX = 280;
+function oneLineSummary(summary) {
+  const trimmed = summary.trim();
+  if (trimmed.length === 0 || trimmed.length > SUMMARY_MAX || /[\r\n]/.test(trimmed)) {
+    return null;
   }
-  return true;
+  return trimmed;
 }
-function doctorAnswer(args) {
-  return {
-    schema: "doctor.output.v1",
-    ok: true,
-    version: args.version,
-    node: {
-      version: args.nodeVersion,
-      minimum: MINIMUM_NODE,
-      supported: isNodeSupported(args.nodeVersion)
-    },
-    dir: args.dir,
-    files: args.files.map((file, i) => ({
-      name: file.name,
-      present: args.present[i] === true,
-      from: file.from
-    }))
+function journalLineText(at, event, summary) {
+  const line = {
+    schema: "journal-line.v1",
+    at,
+    type: event.type,
+    summary,
+    source: event.source
   };
+  return `${JSON.stringify(line)}
+`;
 }
 
 // src/use-cases/check-input.ts
@@ -4512,6 +4657,306 @@ function checkOutput(label, contract, answer) {
   });
 }
 
+// src/use-cases/append-journal.ts
+function runAppendJournal(request, deps) {
+  const checked = checkInput("journal-append", journalAppendInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { journal, event: eventPath, now } = checked.input;
+  const read = deps.json.read(eventPath);
+  if (!read.ok && read.problem === "missing") {
+    return makeError("MISSING_INPUT", {
+      message: `No event file at ${eventPath}.`,
+      missing: ["--event"],
+      next: "write the event as a journal-event.v1 file at that path, then run journal append again"
+    });
+  }
+  const parsed = read.ok ? journalEventV1.safeParse(read.value) : void 0;
+  if (!parsed || !parsed.success) {
+    return makeError("INVALID_INPUT", {
+      message: `${eventPath} is not a journal-event.v1 file.`,
+      missing: ["--event"],
+      next: "write the event file again as the team protocol shows (schema, type, summary, source)"
+    });
+  }
+  const summary = oneLineSummary(parsed.data.summary);
+  if (summary === null) {
+    return makeError("INVALID_INPUT", {
+      message: "The summary must be one line of 1 to 280 characters.",
+      missing: ["--event"],
+      next: "rewrite the summary as one short line"
+    });
+  }
+  if (!deps.journal.append(journal, journalLineText(now, parsed.data, summary))) {
+    return makeError("INVALID_INPUT", {
+      message: `journal append could not write ${journal}.`,
+      missing: ["--journal"],
+      next: "pass --journal a path in a folder that exists"
+    });
+  }
+  return checkOutput("journal-append", journalAppendOutput, {
+    schema: "journal-append.output.v1",
+    ok: true,
+    entry: { at: now, type: parsed.data.type, summary },
+    written: journal
+  });
+}
+
+// src/core/saved-change.ts
+var changesOnStrategy = (changes, strategyId) => changes.filter((change) => change.strategyId === strategyId);
+
+// src/core/tolerance.ts
+var TOLERANCE_PP = 0.01;
+var EPSILON = 1e-9;
+var withinTolerance = (a, b) => Math.abs(a - b) <= TOLERANCE_PP + EPSILON;
+
+// src/core/payload.ts
+function saveableWeights(decision) {
+  const refuse = (message, next) => ({
+    ok: false,
+    error: makeError("INVALID_INPUT", { message, missing: ["--decision"], next })
+  });
+  if (decision.outcome !== "REBALANCE") {
+    return refuse(
+      `The decision is ${decision.outcome}; only a REBALANCE decision is saved.`,
+      "stop; there is nothing to save"
+    );
+  }
+  const pools = decision.weights.map((w) => w.pool);
+  const repeated = pools.find((pool, i) => pools.indexOf(pool) !== i);
+  if (repeated !== void 0) {
+    return refuse(
+      `The decision lists ${repeated} more than once.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const outOfRange = decision.weights.find((w) => w.pct < 0 || w.pct > 100);
+  if (outOfRange !== void 0) {
+    return refuse(
+      `The decision gives ${outOfRange.pool} ${outOfRange.pct}%; a weight is from 0 to 100.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const sum = decision.weights.reduce((total, w) => total + w.pct, 0);
+  if (decision.weights.length === 0 || Math.abs(sum - 100) > TOLERANCE_PP) {
+    return refuse(
+      `The decision's weights add up to ${Math.round(sum * 1e3) / 1e3}%, not 100.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  return { ok: true, weights: decision.weights };
+}
+function buildWritePayload(args) {
+  const weights = saveableWeights(args.decision);
+  if (!weights.ok) {
+    return weights;
+  }
+  const waiting = changesOnStrategy(args.changes, args.strategyId)[0];
+  if (waiting !== void 0) {
+    return {
+      ok: false,
+      error: makeError("CHANGE_WAITING", {
+        message: `A change is already waiting for a signature on this strategy (${waiting.state}, saved ${waiting.updatedAt} by ${waiting.updatedBy}); saving now would replace it.`,
+        next: "stop; do not save. The Lead asks the client to sign or discard the waiting change; then read brava_account with include changes again and run to-weights again"
+      })
+    };
+  }
+  return {
+    ok: true,
+    payload: {
+      workspaceId: args.workspaceId,
+      strategyId: args.strategyId,
+      weights: {
+        slots: weights.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
+      },
+      movements: []
+    }
+  };
+}
+
+// src/use-cases/save-inputs.ts
+function readDecision(json, path) {
+  const file = json.read(path);
+  if (!file.ok && file.problem === "missing") {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `No decision file at ${path}.`,
+        missing: ["--decision"],
+        next: "run decide and save its answer to that file, then run this command again"
+      })
+    };
+  }
+  if (!file.ok && file.problem === "unreadable") {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `The decision file at ${path} exists but cannot be read.`,
+        missing: ["--decision"],
+        next: "pass a decision file this tool may read"
+      })
+    };
+  }
+  const parsed = file.ok ? decideOutput.safeParse(file.value) : null;
+  if (parsed === null || !parsed.success) {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${path} is not a decide.output.v1 answer.`,
+        missing: ["--decision"],
+        next: "pass the decide answer exactly as the command printed it"
+      })
+    };
+  }
+  return { ok: true, decision: parsed.data };
+}
+function readChanges(reader, path, workspaceId, flag) {
+  const read = reader.read(path, workspaceId);
+  if (read.ok) {
+    return read;
+  }
+  const fetchAgain = "call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, then run this command again";
+  switch (read.problem) {
+    case "missing":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `No brava_account answer at ${path}.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "changes_not_included":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path} does not list the changes of workspace ${workspaceId}, so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "changes_incomplete":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path} lists only part of the changes of workspace ${workspaceId} (it says so under unavailable), so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: "if that answer named only this workspace (workspaceIds), stop: more than 10 changes are waiting there, and the Lead asks the client to sign or discard them; otherwise call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, and run this command again"
+        })
+      };
+    case "unreadable":
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `The file at ${path} exists but cannot be read.`,
+          missing: [flag],
+          next: `pass a ${flag} file this tool may read`
+        })
+      };
+    case "workspace_not_found":
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `The brava_account answer at ${path} has no workspace ${workspaceId}.`,
+          missing: ["--workspace"],
+          next: "pass the workspace id as brava_account lists it, or read brava_account for that workspace"
+        })
+      };
+    default:
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `${path} is not a whole brava_account answer (data, meta and unavailable) this tool can read.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+  }
+}
+
+// src/use-cases/build-write-payload.ts
+function runToWeights(request, deps) {
+  const checked = checkInput("to-weights", toWeightsInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { decision: decisionPath, account, workspace, strategy } = checked.input;
+  const decision = readDecision(deps.json, decisionPath);
+  if (!decision.ok) {
+    return decision.error;
+  }
+  const changes = readChanges(deps.changes, account, workspace, "--account");
+  if (!changes.ok) {
+    return changes.error;
+  }
+  const built = buildWritePayload({
+    decision: decision.decision,
+    workspaceId: workspace,
+    strategyId: strategy,
+    changes: changes.changes
+  });
+  if (!built.ok) {
+    return built.error;
+  }
+  return checkOutput("to-weights", toWeightsOutput, {
+    schema: "to-weights.output.v1",
+    ok: true,
+    payload: built.payload
+  });
+}
+
+// data/workspace-files.json
+var workspace_files_default = [
+  { name: "account.json", from: "brava_account (depth 3)" },
+  { name: "markets.json", from: "brava_markets (with history)" },
+  { name: "activity.json", from: "brava_activity (last 30 days)" },
+  { name: "mandate.json", from: "brava-treasury mandate set" },
+  { name: "snapshot.json", from: "brava-treasury snapshot" },
+  { name: "team.json", from: "the team install (TT-6)" },
+  { name: "journal.jsonl", from: "brava-treasury journal append" }
+];
+
+// src/core/doctor.ts
+var MINIMUM_NODE = "20.0.0";
+function pathInFolder(dir, name) {
+  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
+}
+function isNodeSupported(nodeVersion, minimum = MINIMUM_NODE) {
+  const parse = (version) => version.replace(/^v/, "").split(".").map(Number);
+  const have = parse(nodeVersion);
+  const need = parse(minimum);
+  for (let i = 0; i < need.length; i++) {
+    const a = have[i] ?? 0;
+    const b = need[i] ?? 0;
+    if (Number.isNaN(a)) {
+      return false;
+    }
+    if (a !== b) {
+      return a > b;
+    }
+  }
+  return true;
+}
+function doctorAnswer(args) {
+  return {
+    schema: "doctor.output.v1",
+    ok: true,
+    version: args.version,
+    node: {
+      version: args.nodeVersion,
+      minimum: MINIMUM_NODE,
+      supported: isNodeSupported(args.nodeVersion)
+    },
+    dir: args.dir,
+    files: args.files.map((file, i) => ({
+      name: file.name,
+      present: args.present[i] === true,
+      from: file.from
+    }))
+  };
+}
+
 // src/use-cases/doctor.ts
 var WORKSPACE_FILES = workspace_files_default;
 function runDoctor(request, deps) {
@@ -4530,9 +4975,177 @@ function runDoctor(request, deps) {
   return checkOutput("doctor", doctorOutput, answer);
 }
 
+// data/team.json
+var team_default = {
+  ruleCount: 12,
+  rulesCheck: "e2ee1cdc",
+  roles: [
+    {
+      role: "lead",
+      name: "Brava \xB7 Treasury Lead"
+    },
+    {
+      role: "yield-analyst",
+      name: "Brava \xB7 Yield Analyst"
+    },
+    {
+      role: "policy-officer",
+      name: "Brava \xB7 Policy Officer"
+    },
+    {
+      role: "allocator",
+      name: "Brava \xB7 Allocator"
+    },
+    {
+      role: "diarist",
+      name: "Brava \xB7 Diarist"
+    }
+  ]
+};
+
+// src/core/team.ts
+function expectedEcho(name, ruleCount, rulesCheck) {
+  return `Ready: ${name}, rules 1-${ruleCount} received, check ${rulesCheck}`;
+}
+function repeatedRole(bots) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const bot of bots) {
+    if (seen.has(bot.role)) {
+      return bot.role;
+    }
+    seen.add(bot.role);
+  }
+  return null;
+}
+function teamStatusRows(team, roles, ruleCount, rulesCheck) {
+  return roles.map(({ role, name }) => {
+    const row = team.bots.find((bot) => bot.role === role);
+    const installed = row !== void 0 && row.name === name;
+    const ready = installed && row.reply.trim() === expectedEcho(name, ruleCount, rulesCheck);
+    return { role, installed, ready };
+  });
+}
+
+// src/use-cases/team-status.ts
+function runTeamStatus(request, deps) {
+  const checked = checkInput("team-status", teamStatusInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const teamPath = checked.input.team;
+  const read = deps.json.read(teamPath);
+  if (!read.ok && read.problem === "missing") {
+    return makeError("MISSING_INPUT", {
+      message: `No team file at ${teamPath}.`,
+      missing: ["--team"],
+      next: "follow treasury.md: the installer writes the team file, then run team status again"
+    });
+  }
+  const parsed = read.ok ? teamFileV1.safeParse(read.value) : void 0;
+  if (!parsed || !parsed.success) {
+    return makeError("INVALID_INPUT", {
+      message: `${teamPath} is not a team.v1 file.`,
+      missing: ["--team"],
+      next: "write the team file again as treasury.md shows"
+    });
+  }
+  const twice = repeatedRole(parsed.data.bots);
+  if (twice !== null) {
+    return makeError("INVALID_INPUT", {
+      message: `${teamPath} lists the role ${twice} more than once.`,
+      missing: ["--team"],
+      next: "keep one row per role"
+    });
+  }
+  const bots = teamStatusRows(parsed.data, team_default.roles, team_default.ruleCount, team_default.rulesCheck);
+  return checkOutput("team-status", teamStatusOutput, {
+    schema: "team-status.output.v1",
+    ok: true,
+    ready: bots.every((bot) => bot.ready),
+    bots
+  });
+}
+
+// src/core/verify.ts
+var UNNAMED_POOL = "weights.(unnamed pool)";
+function compareSavedChange(args) {
+  const onStrategy = changesOnStrategy(args.changes, args.strategyId);
+  if (onStrategy.length === 0) {
+    return { match: false, differences: [{ path: "change", expected: "saved", actual: null }] };
+  }
+  if (onStrategy.length > 1) {
+    return {
+      match: false,
+      differences: [{ path: "change", expected: 1, actual: onStrategy.length }]
+    };
+  }
+  const change = onStrategy[0];
+  const saved = change.weights ?? [];
+  const differences = [];
+  for (const { pool, pct } of args.weights) {
+    const actual = saved.find((w) => w.poolSlug === pool)?.weightPct ?? null;
+    const matches = actual === null ? withinTolerance(pct, 0) : withinTolerance(actual, pct);
+    if (!matches) {
+      differences.push({ path: `weights.${pool}`, expected: pct, actual });
+    }
+  }
+  const decided = new Set(args.weights.map((w) => w.pool));
+  for (const extra of saved.filter((w) => w.poolSlug === null || !decided.has(w.poolSlug))) {
+    differences.push({
+      path: extra.poolSlug === null ? UNNAMED_POOL : `weights.${extra.poolSlug}`,
+      expected: null,
+      actual: extra.weightPct
+    });
+  }
+  if (change.movementCount > 0) {
+    differences.push({ path: "movements", expected: 0, actual: change.movementCount });
+  }
+  const cancels = change.withdrawalCancelCount ?? 0;
+  if (cancels > 0) {
+    differences.push({ path: "withdrawalCancels", expected: 0, actual: cancels });
+  }
+  return { match: differences.length === 0, differences };
+}
+
+// src/use-cases/verify-saved-change.ts
+function runVerifyChange(request, deps) {
+  const checked = checkInput("verify-change", verifyChangeInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { decision: decisionPath, readBack, workspace, strategy } = checked.input;
+  const decision = readDecision(deps.json, decisionPath);
+  if (!decision.ok) {
+    return decision.error;
+  }
+  const weights = saveableWeights(decision.decision);
+  if (!weights.ok) {
+    return weights.error;
+  }
+  const changes = readChanges(deps.changes, readBack, workspace, "--read-back");
+  if (!changes.ok) {
+    return changes.error;
+  }
+  const compared = compareSavedChange({
+    weights: weights.weights,
+    strategyId: strategy,
+    changes: changes.changes
+  });
+  return checkOutput("verify-change", verifyChangeOutput, {
+    schema: "verify-change.output.v1",
+    ok: true,
+    match: compared.match,
+    differences: compared.differences
+  });
+}
+
 // src/use-cases/index.ts
 var USE_CASES = {
-  doctor: runDoctor
+  doctor: runDoctor,
+  "journal-append": runAppendJournal,
+  "team-status": runTeamStatus,
+  "to-weights": runToWeights,
+  "verify-change": runVerifyChange
 };
 
 // src/use-cases/not-implemented.ts
@@ -4635,7 +5248,13 @@ function run(argv, deps) {
 // src/adapters/cli/main.ts
 function main() {
   try {
-    const result = run(process.argv.slice(2), { runtime: nodeRuntime(), files: diskFileProbe });
+    const result = run(process.argv.slice(2), {
+      runtime: nodeRuntime(),
+      files: diskFileProbe,
+      json: diskJsonFiles,
+      changes: fileChangeReader(diskJsonFiles),
+      journal: diskJournalWriter
+    });
     process.stdout.write(result.stdout);
     process.exitCode = result.exitCode;
   } catch (error) {

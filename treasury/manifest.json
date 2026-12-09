@@ -1,0 +1,38 @@
+{
+  "schema": "treasury-manifest.v1",
+  "tag": "treasury-v0.1.0",
+  "files": [
+    {
+      "path": "treasury.md",
+      "sha256": "6c2167216f277a52b1e1f0da384fb6b7872a237ba4a490b869d9c8f724c42e21"
+    },
+    {
+      "path": "treasury/brava-treasury.mjs",
+      "sha256": "f442fc962ceecab6427297b3e9baa2d457b08b7177d301facfc9dee5745facb1"
+    },
+    {
+      "path": "treasury/skills/allocator/SKILL.md",
+      "sha256": "8bf1b7e295143ff49b9755dc63cbb7bd8c6b0cc9a9656e81daa67345fb682155"
+    },
+    {
+      "path": "treasury/skills/diarist/SKILL.md",
+      "sha256": "dddc85a57cb09aa5a944de240d155f2481c5511ed1174f399c1c82ca995ccafb"
+    },
+    {
+      "path": "treasury/skills/policy-officer/SKILL.md",
+      "sha256": "59353524b0ba9635d8ca2d5cfceb43ad35225898896404167205fc84f61312d6"
+    },
+    {
+      "path": "treasury/skills/team-protocol/SKILL.md",
+      "sha256": "6eee34721ffe3b753047fc7ddbee14ace6bbef4911c08985d7f969471db49f38"
+    },
+    {
+      "path": "treasury/skills/treasury-lead/SKILL.md",
+      "sha256": "7201b6ca47a24f050a2ad58b0ad535b2494b818c1c63b86accceaf078579949c"
+    },
+    {
+      "path": "treasury/skills/yield-analyst/SKILL.md",
+      "sha256": "738d82f308ba4326073211328eaac3bfca227227dbc51392e925484a3ab5da20"
+    }
+  ]
+}
