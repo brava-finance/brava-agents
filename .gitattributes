@@ -1,2 +1,4 @@
 # skills/brava/ must keep the exact bytes the server publishes, or its digest check fails.
 skills/brava/** -text
+# treasury/ is a generated build whose header carries the SHA-256 of its exact bytes.
+treasury/** -text
