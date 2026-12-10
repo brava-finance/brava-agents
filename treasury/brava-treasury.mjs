@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brava-treasury 0.1.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:7a0e0dd23e605fa1ca30e98959bc1d6370caf614445de3afbd602cdee8860424
+// sha256:828bae85f327a8dfdd2f192e01eb3eee1bdd209510050ba9ce8f0874aa00c43a
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -485,8 +485,8 @@ function getErrorMap() {
 
 // ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path, errorMaps, issueData } = params;
-  const fullPath = [...path, ...issueData.path || []];
+  const { data, path: path2, errorMaps, issueData } = params;
+  const fullPath = [...path2, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -602,11 +602,11 @@ var errorUtil;
 
 // ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path, key) {
+  constructor(parent, value, path2, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path;
+    this._path = path2;
     this._key = key;
   }
   get path() {
@@ -2422,15 +2422,15 @@ var ZodObject = class _ZodObject extends ZodType {
       });
     }
     if (this._def.catchall instanceof ZodNever) {
-      const unknownKeys = this._def.unknownKeys;
-      if (unknownKeys === "passthrough") {
+      const unknownKeys2 = this._def.unknownKeys;
+      if (unknownKeys2 === "passthrough") {
         for (const key of extraKeys) {
           pairs.push({
             key: { status: "valid", value: key },
             value: { status: "valid", value: ctx.data[key] }
           });
         }
-      } else if (unknownKeys === "strict") {
+      } else if (unknownKeys2 === "strict") {
         if (extraKeys.length > 0) {
           addIssueToContext(ctx, {
             code: ZodIssueCode.unrecognized_keys,
@@ -2438,7 +2438,7 @@ var ZodObject = class _ZodObject extends ZodType {
           });
           status.dirty();
         }
-      } else if (unknownKeys === "strip") {
+      } else if (unknownKeys2 === "strip") {
       } else {
         throw new Error(`Internal ZodObject error: invalid unknownKeys value.`);
       }
@@ -4103,19 +4103,46 @@ var policyCheckOutput = outputContract("policy-check", {
     }).strict()
   )
 });
-var toWeightsInput = inputContract("to-weights", { decision: filePath });
-var toWeightsOutput = outputContract("to-weights", {
-  payload: external_exports.record(external_exports.unknown()).describe("The target write payload (pinned in TT-5).")
+var bravaId = (what) => external_exports.string().min(1).describe(`The ${what} id, from brava_account.`);
+var toWeightsInput = inputContract("to-weights", {
+  decision: filePath,
+  account: filePath.describe(
+    "A path to a file: the brava_account answer with include changes, saved as it came, read just before saving."
+  ),
+  workspace: bravaId("workspace"),
+  strategy: bravaId("strategy")
 });
+var pinnedSlot = external_exports.object({
+  kind: external_exports.literal("pinned"),
+  poolSlug: external_exports.string().min(1),
+  weight: external_exports.number().min(0).max(100)
+}).strict();
+var targetWritePayload = external_exports.object({
+  workspaceId: external_exports.string().min(1),
+  strategyId: external_exports.string().min(1),
+  weights: external_exports.object({ slots: external_exports.array(pinnedSlot).min(1) }).strict(),
+  movements: external_exports.array(external_exports.unknown()).max(0).describe("Always []: the Allocator saves weights only.")
+}).strict().describe("The brava_target_write arguments, sent as they are.");
+var toWeightsOutput = outputContract("to-weights", { payload: targetWritePayload });
 var leafValue = external_exports.union([external_exports.number(), external_exports.string(), external_exports.boolean(), external_exports.null()]);
 var verifyChangeInput = inputContract("verify-change", {
   decision: filePath,
-  readBack: filePath
+  readBack: filePath.describe(
+    "A path to a file: the brava_account answer with include changes, saved as it came, read just after saving."
+  ),
+  workspace: bravaId("workspace"),
+  strategy: bravaId("strategy")
 });
 var verifyChangeOutput = outputContract("verify-change", {
   match: external_exports.boolean().describe("True exactly when differences is empty."),
   differences: external_exports.array(
-    external_exports.object({ path: external_exports.string(), expected: leafValue, actual: leafValue }).strict()
+    external_exports.object({
+      path: external_exports.string().describe(
+        "What differs: weights.<poolSlug>, weights.(unnamed pool), movements, withdrawalCancels or change (no change, or more than one)."
+      ),
+      expected: leafValue,
+      actual: leafValue
+    }).strict()
   )
 }).refine((answer) => answer.match === (answer.differences.length === 0), {
   message: "match must be true exactly when differences is empty.",
@@ -4149,7 +4176,9 @@ var ERROR_CODES = [
   "INVALID_INPUT",
   "UNKNOWN_COMMAND",
   "NOT_IMPLEMENTED",
-  "INTERNAL_ERROR"
+  "INTERNAL_ERROR",
+  // BRV-3080: another change waits for a signature on the strategy; the save would replace it.
+  "CHANGE_WAITING"
 ];
 var errorV1 = external_exports.object({
   schema: external_exports.literal("error.v1"),
@@ -4212,6 +4241,46 @@ var mandateSetOutput = outputContract("mandate-set", {
   hash: external_exports.string()
 });
 
+// src/contracts/mandate-document.ts
+var MANDATE_STATUSES = ["draft", "active", "superseded"];
+var mandateV1 = external_exports.object({
+  schema: external_exports.literal("mandate.v1"),
+  client: external_exports.string().min(1).describe("Who the policy belongs to."),
+  version: external_exports.number().int().min(1),
+  status: external_exports.enum(MANDATE_STATUSES),
+  reason: external_exports.string().min(1).describe("Why this version was made, in the client\u2019s words."),
+  basedOn: external_exports.number().int().min(1).nullable().describe("The version it was changed or restored from; null for the first."),
+  confirmedBy: external_exports.string().min(1).nullable(),
+  confirmedAt: isoTime.nullable(),
+  confirmationWords: external_exports.string().min(1).nullable(),
+  hash: external_exports.string().regex(/^[0-9a-f]{64}$/).describe("SHA-256 of the canonical JSON of { client, fields }."),
+  fields: external_exports.record(external_exports.string(), external_exports.unknown()).describe("Every catalog field, in catalog order (data/mandate-catalog.json).")
+}).strict().describe("One version of the client\u2019s written policy (the mandate).");
+var FIELD_STATES = ["empty", "vague", "answered", "skipped"];
+var mandateInterviewV1 = external_exports.object({
+  schema: external_exports.literal("mandate-interview.v1"),
+  client: external_exports.string().min(1),
+  fields: external_exports.record(
+    external_exports.string(),
+    external_exports.object({
+      state: external_exports.enum(FIELD_STATES),
+      value: external_exports.unknown().optional(),
+      words: external_exports.string().optional().describe("The client\u2019s own words for this field.")
+    }).strict()
+  )
+}).strict().describe(
+  "The interview state: each catalog field with its state, value and the client\u2019s words."
+);
+var mandateChangesV1 = external_exports.object({
+  schema: external_exports.literal("mandate-changes.v1"),
+  reason: external_exports.string().min(1),
+  client: external_exports.string().min(1).optional().describe("Only for the first version made with `set`."),
+  set: external_exports.record(external_exports.string(), external_exports.unknown()).optional().describe("Field values to change; null empties an optional field."),
+  restore: external_exports.number().int().min(1).optional().describe("The version to restore."),
+  interview: filePath.optional().describe("A finished interview state file (first version only)."),
+  confirmation: external_exports.object({ by: external_exports.string().min(1), words: external_exports.string().min(1) }).strict().optional().describe("The client\u2019s confirmation. Without it the new version is a draft.")
+}).strict().describe("One change to the mandate. Exactly one of set, restore or interview.");
+
 // src/contracts/report.ts
 var specName = external_exports.string().min(1).describe("The name of a report spec.");
 var reportCheckInput = inputContract("report-check", {
@@ -4242,18 +4311,28 @@ var snapshotInput = inputContract("snapshot", {
   out: filePath.optional()
 });
 var snapshotOutput = outputContract("snapshot", {
+  asOf: external_exports.string().optional().describe("When the figures hold: the oldest meta.asOf of the saved answers (BRV-3076)."),
   portfolio: external_exports.object({
     totalUsd: external_exports.number(),
-    holdings: external_exports.array(external_exports.object({ pool: external_exports.string(), usd: external_exports.number(), pct: external_exports.number() }).strict())
+    holdings: external_exports.array(external_exports.object({ pool: external_exports.string(), usd: external_exports.number(), pct: external_exports.number() }).strict()),
+    idleUsd: external_exports.number().optional().describe(
+      "Brava's own idle (unallocated) money over the connected workspaces; absent when Brava did not return it for every one."
+    ),
+    strategyNames: external_exports.array(external_exports.string()).optional().describe("The live strategies read."),
+    waitingForSignature: external_exports.number().optional().describe("Saved changes waiting for a signature; absent when the answer had no changes."),
+    lastRebalanceAt: external_exports.string().nullable().optional().describe("The last finished rebalance; null when none; absent when unknown.")
   }).strict(),
   pools: external_exports.array(
     external_exports.object({
       pool: external_exports.string(),
+      name: external_exports.string().optional(),
       chain: external_exports.string(),
       asset: external_exports.string(),
       protocol: external_exports.string(),
       apyPct: external_exports.number().optional(),
-      tvlUsd: external_exports.number().optional()
+      tvlUsd: external_exports.number().optional(),
+      curator: external_exports.string().nullable().optional().describe("The curator address; null when the pool has none; absent when unknown."),
+      status: external_exports.enum(["active", "paused", "closed"]).optional().describe("Absent when unknown.")
     }).strict()
   ),
   notes: external_exports.array(external_exports.object({ pool: external_exports.string(), code: external_exports.string(), message: external_exports.string() }).strict())
@@ -4371,13 +4450,173 @@ var CONTRACTS = Object.fromEntries([
     [`${command.id}.input.v1`, command.input],
     [`${command.id}.output.v1`, command.output]
   ]),
-  ["error.v1", errorV1]
+  ["error.v1", errorV1],
+  ["mandate.v1", mandateV1],
+  ["mandate-interview.v1", mandateInterviewV1],
+  ["mandate-changes.v1", mandateChangesV1]
 ]);
+
+// src/adapters/files/change-reader.ts
+var changeRow = external_exports.object({
+  targetId: external_exports.string(),
+  strategyId: external_exports.string().nullable(),
+  state: external_exports.string(),
+  updatedAt: external_exports.string(),
+  updatedBy: external_exports.string(),
+  // A pool missing from Brava's catalogue comes back with a null slug.
+  weights: external_exports.array(external_exports.object({ poolSlug: external_exports.string().nullable(), weightPct: external_exports.number() })).nullable(),
+  movements: external_exports.array(external_exports.unknown()),
+  // Present only when the change cancels pending withdrawal requests.
+  withdrawalCancels: external_exports.array(external_exports.unknown()).optional()
+});
+var accountEnvelope = external_exports.object({
+  data: external_exports.object({ workspaces: external_exports.array(external_exports.unknown()) }),
+  unavailable: external_exports.array(external_exports.object({ path: external_exports.string(), reason: external_exports.string().optional() }))
+});
+var workspaceRow = external_exports.object({ id: external_exports.string(), changes: external_exports.unknown().optional() });
+var coversChanges = (path2, index) => {
+  const row = `data.workspaces[${index}]`;
+  return path2 === row || path2 === `${row}.changes` || path2.startsWith(`${row}.changes[`);
+};
+function fileChangeReader(json) {
+  return {
+    read: (path2, workspaceId) => {
+      const file = json.read(path2);
+      if (!file.ok) {
+        return file;
+      }
+      const answer = accountEnvelope.safeParse(file.value);
+      if (!answer.success) {
+        return { ok: false, problem: "not_account_answer" };
+      }
+      const index = answer.data.data.workspaces.findIndex((w) => {
+        const row2 = workspaceRow.safeParse(w);
+        return row2.success && row2.data.id === workspaceId;
+      });
+      if (index === -1) {
+        return { ok: false, problem: "workspace_not_found" };
+      }
+      const row = workspaceRow.parse(answer.data.data.workspaces[index]);
+      if (!Array.isArray(row.changes)) {
+        return { ok: false, problem: "changes_not_included" };
+      }
+      const gaps = answer.data.unavailable.filter((entry) => coversChanges(entry.path, index));
+      if (gaps.length > 0) {
+        const overBudget = gaps.every((entry) => entry.reason === "targets_budget");
+        return { ok: false, problem: overBudget ? "changes_over_budget" : "changes_incomplete" };
+      }
+      const rows = external_exports.array(changeRow).safeParse(row.changes);
+      if (!rows.success) {
+        return { ok: false, problem: "not_account_answer" };
+      }
+      const changes = rows.data.map((c) => ({
+        targetId: c.targetId,
+        strategyId: c.strategyId,
+        state: c.state,
+        updatedAt: c.updatedAt,
+        updatedBy: c.updatedBy,
+        weights: c.weights,
+        movementCount: c.movements.length,
+        withdrawalCancelCount: c.withdrawalCancels?.length ?? 0
+      }));
+      return { ok: true, changes };
+    }
+  };
+}
 
 // src/adapters/node/files.ts
 import fs from "fs";
 var diskFileProbe = {
-  exists: (path) => fs.statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+  exists: (path2) => fs.statSync(path2, { throwIfNoEntry: false })?.isFile() ?? false
+};
+var diskFileReader = {
+  readText: (path2) => fs.existsSync(path2) ? fs.readFileSync(path2, "utf8") : void 0
+};
+var diskFileWriter = {
+  writeText: (path2, text) => fs.writeFileSync(path2, text, "utf8")
+};
+
+// src/adapters/node/journal-writer.ts
+import fs2 from "fs";
+var diskJournalWriter = {
+  append: (path2, text) => {
+    try {
+      fs2.appendFileSync(path2, text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+};
+
+// src/adapters/node/json-files.ts
+import fs3 from "fs";
+var diskJsonFiles = {
+  read: (path2) => {
+    let text;
+    try {
+      text = fs3.readFileSync(path2, "utf8");
+    } catch (error) {
+      const code = error.code;
+      return { ok: false, problem: code === "ENOENT" ? "missing" : "unreadable" };
+    }
+    try {
+      return { ok: true, value: JSON.parse(text) };
+    } catch {
+      return { ok: false, problem: "not_json" };
+    }
+  }
+};
+
+// src/adapters/node/mandate-store.ts
+import { randomUUID } from "crypto";
+import fs4 from "fs";
+import path from "path";
+
+// src/ports/mandate-store.ts
+function mandateVersionPath(mandatePath, version) {
+  const slash = mandatePath.lastIndexOf("/");
+  const folder = slash === -1 ? "" : mandatePath.slice(0, slash + 1);
+  return `${folder}mandate-versions/v${version}.json`;
+}
+function versionOfFileName(name) {
+  const match = /^v([1-9]\d*)\.json$/.exec(name);
+  return match?.[1] === void 0 ? void 0 : Number(match[1]);
+}
+
+// src/adapters/node/mandate-store.ts
+function readFile(file) {
+  return fs4.statSync(file, { throwIfNoEntry: false })?.isFile() === true ? fs4.readFileSync(file, "utf8") : void 0;
+}
+function replaceFile(file, text) {
+  fs4.mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
+  fs4.writeFileSync(temporary, text, { flag: "wx" });
+  try {
+    fs4.renameSync(temporary, file);
+  } catch (error) {
+    fs4.rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+var diskMandateStore = {
+  readText: (file) => readFile(file),
+  writeText: (file, text) => {
+    replaceFile(file, text);
+  },
+  listVersions: (mandatePath) => {
+    const folder = path.dirname(mandateVersionPath(mandatePath, 1));
+    if (!fs4.existsSync(folder)) {
+      return [];
+    }
+    return fs4.readdirSync(folder).map(versionOfFileName).filter((version) => version !== void 0).sort((a, b) => a - b);
+  },
+  readVersion: (mandatePath, version) => {
+    return readFile(mandateVersionPath(mandatePath, version));
+  },
+  writeVersion: (mandatePath, version, text) => {
+    replaceFile(mandateVersionPath(mandatePath, version), text);
+  }
 };
 
 // src/version.ts
@@ -4405,58 +4644,81 @@ function placeholderOfField(field) {
   if (field === "spec") {
     return "<name>";
   }
+  if (field === "workspace" || field === "strategy") {
+    return "<id>";
+  }
   return "<file>";
 }
 
-// data/workspace-files.json
-var workspace_files_default = [
-  { name: "account.json", from: "brava_account (depth 3)" },
-  { name: "markets.json", from: "brava_markets (with history)" },
-  { name: "activity.json", from: "brava_activity (last 30 days)" },
-  { name: "mandate.json", from: "brava-treasury mandate set" },
-  { name: "snapshot.json", from: "brava-treasury snapshot" },
-  { name: "team.json", from: "the team install (TT-6)" },
-  { name: "journal.jsonl", from: "brava-treasury journal append" }
+// src/contracts/team-files.ts
+var TEAM_ROLES = [
+  "lead",
+  "yield-analyst",
+  "policy-officer",
+  "allocator",
+  "diarist"
 ];
+var teamRole = external_exports.enum(TEAM_ROLES);
+var JOURNAL_EVENT_TYPES = [
+  "install",
+  "policy-draft",
+  "policy-saved",
+  "policy-restored",
+  "review-done",
+  "proposal-checked",
+  "change-saved",
+  "change-signed",
+  "routine-run",
+  "breach-found",
+  "note"
+];
+var teamFileV1 = external_exports.object({
+  schema: external_exports.literal("team.v1"),
+  tag: external_exports.string(),
+  workspace: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  strategy: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  bots: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string(), reply: external_exports.string() }).strict()).describe(
+    'One row per bot: its role, its name, its first reply as received ("" before it answers).'
+  )
+}).strict();
+var journalEventV1 = external_exports.object({
+  schema: external_exports.literal("journal-event.v1"),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
+var journalLineV1 = external_exports.object({
+  schema: external_exports.literal("journal-line.v1"),
+  at: external_exports.string(),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
+var teamDataV1 = external_exports.object({
+  ruleCount: external_exports.number().int().min(1),
+  rulesCheck: external_exports.string().regex(/^[0-9a-f]{8}$/),
+  roles: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string().min(1) }).strict())
+}).strict();
 
-// src/core/doctor.ts
-var MINIMUM_NODE = "20.0.0";
-function pathInFolder(dir, name) {
-  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
-}
-function isNodeSupported(nodeVersion, minimum = MINIMUM_NODE) {
-  const parse = (version) => version.replace(/^v/, "").split(".").map(Number);
-  const have = parse(nodeVersion);
-  const need = parse(minimum);
-  for (let i = 0; i < need.length; i++) {
-    const a = have[i] ?? 0;
-    const b = need[i] ?? 0;
-    if (Number.isNaN(a)) {
-      return false;
-    }
-    if (a !== b) {
-      return a > b;
-    }
+// src/core/journal.ts
+var SUMMARY_MAX = 280;
+function oneLineSummary(summary) {
+  const trimmed = summary.trim();
+  if (trimmed.length === 0 || trimmed.length > SUMMARY_MAX || /[\r\n]/.test(trimmed)) {
+    return null;
   }
-  return true;
+  return trimmed;
 }
-function doctorAnswer(args) {
-  return {
-    schema: "doctor.output.v1",
-    ok: true,
-    version: args.version,
-    node: {
-      version: args.nodeVersion,
-      minimum: MINIMUM_NODE,
-      supported: isNodeSupported(args.nodeVersion)
-    },
-    dir: args.dir,
-    files: args.files.map((file, i) => ({
-      name: file.name,
-      present: args.present[i] === true,
-      from: file.from
-    }))
+function journalLineText(at, event, summary) {
+  const line = {
+    schema: "journal-line.v1",
+    at,
+    type: event.type,
+    summary,
+    source: event.source
   };
+  return `${JSON.stringify(line)}
+`;
 }
 
 // src/use-cases/check-input.ts
@@ -4468,14 +4730,14 @@ function fieldsOf(contract) {
   return Object.entries(shape).filter(([field]) => field !== "schema");
 }
 function checkInput(label, contract, request) {
-  const missingFields = fieldsOf(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
-  if (missingFields.length > 0) {
+  const missingFields2 = fieldsOf(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
+  if (missingFields2.length > 0) {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
         message: `${label} is missing required flags.`,
-        missing: missingFields.map(flagOfField),
-        next: `pass ${missingFields.map((f) => `${flagOfField(f)} ${placeholderOfField(f)}`).join(" ")}`
+        missing: missingFields2.map(flagOfField),
+        next: `pass ${missingFields2.map((f) => `${flagOfField(f)} ${placeholderOfField(f)}`).join(" ")}`
       })
     };
   }
@@ -4512,6 +4774,2620 @@ function checkOutput(label, contract, answer) {
   });
 }
 
+// src/use-cases/append-journal.ts
+function runAppendJournal(request, deps) {
+  const checked = checkInput("journal-append", journalAppendInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { journal, event: eventPath, now } = checked.input;
+  const read = deps.json.read(eventPath);
+  if (!read.ok && read.problem === "missing") {
+    return makeError("MISSING_INPUT", {
+      message: `No event file at ${eventPath}.`,
+      missing: ["--event"],
+      next: "write the event as a journal-event.v1 file at that path, then run journal append again"
+    });
+  }
+  if (!read.ok && read.problem === "unreadable") {
+    return makeError("INVALID_INPUT", {
+      message: `The event file at ${eventPath} exists but cannot be read.`,
+      missing: ["--event"],
+      next: "make the event file readable by this tool, then run journal append again"
+    });
+  }
+  const parsed = read.ok ? journalEventV1.safeParse(read.value) : void 0;
+  if (!parsed || !parsed.success) {
+    return makeError("INVALID_INPUT", {
+      message: `${eventPath} is not a journal-event.v1 file.`,
+      missing: ["--event"],
+      next: "write the event file again as the team protocol shows (schema, type, summary, source)"
+    });
+  }
+  const summary = oneLineSummary(parsed.data.summary);
+  if (summary === null) {
+    return makeError("INVALID_INPUT", {
+      message: `The summary must be one line of 1 to ${SUMMARY_MAX} characters.`,
+      missing: ["--event"],
+      next: "rewrite the summary as one short line"
+    });
+  }
+  if (!deps.journal.append(journal, journalLineText(now, parsed.data, summary))) {
+    return makeError("INVALID_INPUT", {
+      message: `journal append could not write ${journal}.`,
+      missing: ["--journal"],
+      next: "pass --journal a path in a folder that exists"
+    });
+  }
+  return checkOutput("journal-append", journalAppendOutput, {
+    schema: "journal-append.output.v1",
+    ok: true,
+    entry: { at: now, type: parsed.data.type, summary },
+    written: journal
+  });
+}
+
+// src/core/saved-change.ts
+var changesOnStrategy = (changes, strategyId) => changes.filter((change) => change.strategyId === strategyId);
+
+// src/core/tolerance.ts
+var TOLERANCE_PP = 0.01;
+var EPSILON = 1e-9;
+var withinTolerance = (a, b) => Math.abs(a - b) <= TOLERANCE_PP + EPSILON;
+
+// src/core/payload.ts
+function saveableWeights(decision) {
+  const refuse = (message, next) => ({
+    ok: false,
+    error: makeError("INVALID_INPUT", { message, missing: ["--decision"], next })
+  });
+  if (decision.outcome !== "REBALANCE") {
+    return refuse(
+      `The decision is ${decision.outcome}; only a REBALANCE decision is saved.`,
+      "stop; there is nothing to save"
+    );
+  }
+  if (decision.weights.some((w) => w.pool.trim() === "")) {
+    return refuse(
+      "The decision has a weight with no pool name; each weight names a pool.",
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const pools = decision.weights.map((w) => w.pool);
+  const repeated = pools.find((pool, i) => pools.indexOf(pool) !== i);
+  if (repeated !== void 0) {
+    return refuse(
+      `The decision lists ${repeated} more than once.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const outOfRange = decision.weights.find((w) => w.pct < 0 || w.pct > 100);
+  if (outOfRange !== void 0) {
+    return refuse(
+      `The decision gives ${outOfRange.pool} ${outOfRange.pct}%; a weight is from 0 to 100.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const sum = decision.weights.reduce((total, w) => total + w.pct, 0);
+  if (decision.weights.length === 0 || Math.abs(sum - 100) > TOLERANCE_PP) {
+    return refuse(
+      `The decision's weights add up to ${Math.round(sum * 1e3) / 1e3}%, not 100.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  return { ok: true, weights: decision.weights };
+}
+function buildWritePayload(args) {
+  const weights2 = saveableWeights(args.decision);
+  if (!weights2.ok) {
+    return weights2;
+  }
+  const waiting = changesOnStrategy(args.changes, args.strategyId)[0];
+  if (waiting !== void 0) {
+    return {
+      ok: false,
+      error: makeError("CHANGE_WAITING", {
+        message: `A change is already waiting for a signature on this strategy (${waiting.state}, saved ${waiting.updatedAt} by ${waiting.updatedBy}); saving now would replace it.`,
+        next: "stop; do not save. The Lead asks the client to sign or discard the waiting change; then read brava_account with include changes again and run to-weights again"
+      })
+    };
+  }
+  return {
+    ok: true,
+    payload: {
+      workspaceId: args.workspaceId,
+      strategyId: args.strategyId,
+      weights: {
+        slots: weights2.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
+      },
+      movements: []
+    }
+  };
+}
+
+// src/use-cases/save-inputs.ts
+function readDecision(json, path2) {
+  const file = json.read(path2);
+  if (!file.ok && file.problem === "missing") {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `No decision file at ${path2}.`,
+        missing: ["--decision"],
+        next: "run decide and save its answer to that file, then run this command again"
+      })
+    };
+  }
+  if (!file.ok && file.problem === "unreadable") {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `The decision file at ${path2} exists but cannot be read.`,
+        missing: ["--decision"],
+        next: "pass a decision file this tool may read"
+      })
+    };
+  }
+  const parsed = file.ok ? decideOutput.safeParse(file.value) : null;
+  if (parsed === null || !parsed.success) {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${path2} is not a decide.output.v1 answer.`,
+        missing: ["--decision"],
+        next: "pass the decide answer exactly as the command printed it"
+      })
+    };
+  }
+  return { ok: true, decision: parsed.data };
+}
+function readChanges(reader, path2, workspaceId, flag) {
+  const read = reader.read(path2, workspaceId);
+  if (read.ok) {
+    return read;
+  }
+  const fetchAgain = "call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, then run this command again";
+  switch (read.problem) {
+    case "missing":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `No brava_account answer at ${path2}.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "changes_not_included":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path2} does not list the changes of workspace ${workspaceId}, so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "changes_over_budget":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path2} lists only part of the changes of workspace ${workspaceId} (unavailable says targets_budget: at most 10 per call), so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: "if that answer named only this workspace (workspaceIds), stop: more than 10 changes are waiting there, and the Lead asks the client to sign or discard them; otherwise call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, and run this command again"
+        })
+      };
+    case "changes_incomplete":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path2} could not read all the changes of workspace ${workspaceId} (it says so under unavailable), so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "unreadable":
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `The file at ${path2} exists but cannot be read.`,
+          missing: [flag],
+          next: `pass a ${flag} file this tool may read`
+        })
+      };
+    case "workspace_not_found":
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `The brava_account answer at ${path2} has no workspace ${workspaceId}.`,
+          missing: ["--workspace"],
+          next: "pass the workspace id as brava_account lists it, or read brava_account for that workspace"
+        })
+      };
+    default:
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `${path2} is not a whole brava_account answer (data, meta and unavailable) this tool can read.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+  }
+}
+
+// src/use-cases/build-write-payload.ts
+function runToWeights(request, deps) {
+  const checked = checkInput("to-weights", toWeightsInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { decision: decisionPath, account, workspace, strategy } = checked.input;
+  const decision = readDecision(deps.json, decisionPath);
+  if (!decision.ok) {
+    return decision.error;
+  }
+  const changes = readChanges(deps.changes, account, workspace, "--account");
+  if (!changes.ok) {
+    return changes.error;
+  }
+  const built = buildWritePayload({
+    decision: decision.decision,
+    workspaceId: workspace,
+    strategyId: strategy,
+    changes: changes.changes
+  });
+  if (!built.ok) {
+    return built.error;
+  }
+  return checkOutput("to-weights", toWeightsOutput, {
+    schema: "to-weights.output.v1",
+    ok: true,
+    payload: built.payload
+  });
+}
+
+// src/core/round.ts
+function round(value, decimals) {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? -1 : 1;
+  const text = String(abs);
+  const scaled = text.includes("e") ? Number((abs * 10 ** decimals).toPrecision(15)) : Number(`${text}e${decimals}`);
+  if (scaled >= Number.MAX_SAFE_INTEGER) {
+    return value;
+  }
+  const shiftedBack = text.includes("e") ? Math.round(scaled) / 10 ** decimals : Number(`${Math.round(scaled)}e-${decimals}`);
+  const rounded = shiftedBack * sign;
+  return rounded === 0 ? 0 : rounded;
+}
+
+// src/core/facts.ts
+var fact = (id, label, value, source, unit) => ({ id, label, value, ...unit !== void 0 ? { unit } : {}, source });
+function utcDate(asOf) {
+  const time = Date.parse(asOf);
+  return Number.isNaN(time) ? void 0 : new Date(time).toISOString().slice(0, 10);
+}
+function portfolioFacts(snapshot) {
+  const { portfolio, pools, notes } = snapshot;
+  const { totalUsd, holdings } = portfolio;
+  const facts = [];
+  const partial = notes.some((note) => note.code === "TOTAL_PARTIAL");
+  const date = snapshot.asOf === void 0 ? void 0 : utcDate(snapshot.asOf);
+  if (date !== void 0) {
+    facts.push(fact("asOf.date", "Date of the data", date, "snapshot.asOf"));
+  }
+  if (portfolio.strategyNames && portfolio.strategyNames.length > 0) {
+    const names = portfolio.strategyNames.join(", ");
+    facts.push(fact("strategy.names", "Strategies", names, "snapshot.portfolio.strategyNames"));
+  }
+  if (!partial) {
+    facts.push(
+      fact("portfolio.totalUsd", "Total balance", totalUsd, "snapshot.portfolio.totalUsd", "USD")
+    );
+    if (portfolio.idleUsd !== void 0) {
+      facts.push(
+        fact(
+          "portfolio.idleUsd",
+          "Not invested",
+          round(portfolio.idleUsd, 2),
+          "snapshot.portfolio.idleUsd",
+          "USD"
+        )
+      );
+    } else {
+      const investedUsd = holdings.reduce((sum, holding) => sum + holding.usd, 0);
+      facts.push(
+        fact(
+          "portfolio.outsidePoolsUsd",
+          "Not in listed pools",
+          round(totalUsd - investedUsd, 2),
+          "snapshot.portfolio.totalUsd, snapshot.portfolio.holdings",
+          "USD"
+        )
+      );
+    }
+  }
+  facts.push(
+    fact("portfolio.poolCount", "Pools held", holdings.length, "snapshot.portfolio.holdings")
+  );
+  const apys = holdings.map((holding) => pools.find((p) => p.pool === holding.pool)?.apyPct);
+  if (!partial && holdings.length > 0 && totalUsd > 0 && apys.every((apy) => apy !== void 0)) {
+    const weighted = holdings.reduce((sum, holding, i) => sum + holding.usd * (apys[i] ?? 0), 0);
+    facts.push(
+      fact(
+        "portfolio.apyPct",
+        "30-day yield of the portfolio, cash included",
+        round(weighted / totalUsd, 2),
+        "snapshot.portfolio.holdings, snapshot.pools",
+        "%"
+      )
+    );
+  }
+  if (portfolio.waitingForSignature !== void 0) {
+    facts.push(
+      fact(
+        "portfolio.waitingForSignature",
+        "Changes waiting for signature",
+        portfolio.waitingForSignature,
+        "snapshot.portfolio.waitingForSignature"
+      )
+    );
+  }
+  const flagged = holdings.filter((holding) => {
+    const status = pools.find((p) => p.pool === holding.pool)?.status;
+    return status === "paused" || status === "closed";
+  });
+  facts.push(
+    fact(
+      "portfolio.flaggedPoolCount",
+      "Held pools paused or closed",
+      flagged.length,
+      "snapshot.pools"
+    )
+  );
+  facts.push(fact("notes.count", "Data-quality notes", notes.length, "snapshot.notes"));
+  return facts;
+}
+function holdingFacts(snapshot, holding, partial) {
+  const row = snapshot.pools.find((pool) => pool.pool === holding.pool);
+  const p = holding.pool;
+  const n = row?.name ?? p;
+  const facts = [];
+  if (row?.name !== void 0) {
+    facts.push(fact(`holding.${p}.name`, "Name of a held pool", row.name, "snapshot.pools"));
+  }
+  facts.push(
+    fact(`holding.${p}.usd`, `Balance in ${n}`, holding.usd, "snapshot.portfolio.holdings", "USD")
+  );
+  if (!partial) {
+    facts.push(
+      fact(`holding.${p}.pct`, `Share of ${n}`, holding.pct, "snapshot.portfolio.holdings", "%")
+    );
+  }
+  if (row?.apyPct !== void 0) {
+    facts.push(
+      fact(
+        `holding.${p}.apyPct`,
+        `30-day yield of ${n}`,
+        round(row.apyPct, 2),
+        "snapshot.pools",
+        "%"
+      )
+    );
+  }
+  if (row?.status === "paused" || row?.status === "closed") {
+    facts.push(fact(`holding.${p}.status`, `Status of ${n}`, row.status, "snapshot.pools"));
+  }
+  return facts;
+}
+function buildFacts(snapshot) {
+  const partial = snapshot.notes.some((note) => note.code === "TOTAL_PARTIAL");
+  return {
+    schema: "facts.output.v1",
+    ok: true,
+    facts: [
+      ...portfolioFacts(snapshot),
+      ...snapshot.portfolio.holdings.flatMap((holding) => holdingFacts(snapshot, holding, partial))
+    ]
+  };
+}
+
+// src/use-cases/io.ts
+function readTextFile(reader, path2, flag, details) {
+  let text;
+  try {
+    text = reader.readText(path2);
+  } catch {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${details.label} could not read ${path2}: not readable.`,
+        missing: [flag],
+        next: details.next
+      })
+    };
+  }
+  if (text === void 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${details.label} found no file at ${path2}.`,
+        missing: [flag],
+        next: details.next
+      })
+    };
+  }
+  return { ok: true, text };
+}
+function readContractFile(reader, path2, flag, contract, details) {
+  const read = readTextFile(reader, path2, flag, details);
+  if (!read.ok) {
+    return read;
+  }
+  const invalid = (reason) => ({
+    ok: false,
+    error: makeError("INVALID_INPUT", {
+      message: `${details.label} could not read ${path2}: ${reason}.`,
+      missing: [flag],
+      next: details.next
+    })
+  });
+  let json;
+  try {
+    json = JSON.parse(read.text);
+  } catch {
+    return invalid("not JSON");
+  }
+  const parsed = contract.safeParse(json);
+  return parsed.success ? { ok: true, value: parsed.data } : invalid(`not ${details.contractName}`);
+}
+function writeOut(writer, out, text, label) {
+  if (out === void 0) {
+    return void 0;
+  }
+  try {
+    writer.writeText(out, text);
+    return void 0;
+  } catch {
+    return makeError("INVALID_INPUT", {
+      message: `${label} could not write ${out}.`,
+      missing: ["--out"],
+      next: "pass --out a path in a folder that exists"
+    });
+  }
+}
+function jsonText(answer) {
+  return `${JSON.stringify(answer, null, 2)}
+`;
+}
+
+// src/use-cases/build-facts.ts
+function runFacts(request, deps) {
+  const checked = checkInput("facts", factsInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const read = readContractFile(deps.reader, checked.input.snapshot, "--snapshot", snapshotOutput, {
+    label: "facts",
+    contractName: "snapshot.output.v1",
+    next: "run brava-treasury snapshot --in <folder> --out <file> first"
+  });
+  if (!read.ok) {
+    return read.error;
+  }
+  const answer = buildFacts(read.value);
+  const checkedAnswer = checkOutput("facts", factsOutput, answer);
+  if (checkedAnswer !== answer) {
+    return checkedAnswer;
+  }
+  const failed2 = writeOut(deps.writer, checked.input.out, jsonText(answer), "facts");
+  return failed2 ?? answer;
+}
+
+// data/workspace-files.json
+var workspace_files_default = [
+  { name: "account.json", from: "brava_account (depth 3)" },
+  { name: "markets.json", from: "brava_markets (with history)" },
+  { name: "activity.json", from: "brava_activity (last 30 days)" },
+  { name: "mandate.json", from: "brava-treasury mandate set" },
+  { name: "snapshot.json", from: "brava-treasury snapshot" },
+  { name: "team.json", from: "the team install (TT-6)" },
+  { name: "journal.jsonl", from: "brava-treasury journal append" }
+];
+
+// src/core/doctor.ts
+var MINIMUM_NODE = "20.0.0";
+function pathInFolder(dir, name) {
+  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
+}
+function isNodeSupported(nodeVersion, minimum = MINIMUM_NODE) {
+  const parse2 = (version) => version.replace(/^v/, "").split(".").map(Number);
+  const have = parse2(nodeVersion);
+  const need = parse2(minimum);
+  for (let i = 0; i < need.length; i++) {
+    const a = have[i] ?? 0;
+    const b = need[i] ?? 0;
+    if (Number.isNaN(a)) {
+      return false;
+    }
+    if (a !== b) {
+      return a > b;
+    }
+  }
+  return true;
+}
+function doctorAnswer(args) {
+  return {
+    schema: "doctor.output.v1",
+    ok: true,
+    version: args.version,
+    node: {
+      version: args.nodeVersion,
+      minimum: MINIMUM_NODE,
+      supported: isNodeSupported(args.nodeVersion)
+    },
+    dir: args.dir,
+    files: args.files.map((file, i) => ({
+      name: file.name,
+      present: args.present[i] === true,
+      from: file.from
+    }))
+  };
+}
+
+// src/core/snapshot.ts
+var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var asObjects = (value) => Array.isArray(value) ? value.filter(isObject) : [];
+var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+var isText = (value) => typeof value === "string" && value !== "";
+var isDecimal = (value) => typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value);
+var ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+var instant = (value) => {
+  const time = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isNaN(time) ? void 0 : time;
+};
+var isoInstant = (value) => typeof value === "string" && ISO_TIME.test(value) ? instant(value) : void 0;
+function savedAnswerProblem(json) {
+  if (!isObject(json) || !isObject(json.data)) {
+    return "no data object";
+  }
+  if (!isObject(json.meta) || isoInstant(json.meta.asOf) === void 0) {
+    return "no meta.asOf time";
+  }
+  return void 0;
+}
+var dataOf = (json) => json.data ?? {};
+function oldestAsOf(answers) {
+  const times = answers.map((answer) => String(answer.meta.asOf));
+  return times.reduce(
+    (oldest, time) => (instant(time) ?? 0) < (instant(oldest) ?? 0) ? time : oldest
+  );
+}
+function readStrategy(strategy, account) {
+  const strategyName = isText(strategy.name) ? strategy.name : "unknown";
+  if (isText(strategy.name) && !account.strategyNames.includes(strategyName)) {
+    account.strategyNames.push(strategyName);
+  }
+  for (const holding of asObjects(strategy.holdings)) {
+    if (!isText(holding.poolSlug)) {
+      account.notes.push({
+        pool: "unknown",
+        code: "HOLDING_POOL_MISSING",
+        message: `account: a holding in ${strategyName} has no pool; it is left out.`
+      });
+      continue;
+    }
+    if (!isDecimal(holding.valueUsd)) {
+      account.notes.push({
+        pool: holding.poolSlug,
+        code: "HOLDING_VALUE_MISSING",
+        message: `account: ${holding.poolSlug} in ${strategyName} has no value; it is left out.`
+      });
+      continue;
+    }
+    const before = account.usdByPool.get(holding.poolSlug) ?? 0;
+    account.usdByPool.set(holding.poolSlug, before + Number(holding.valueUsd));
+  }
+  const hidden = strategy.hiddenHoldingCount;
+  if (isNumber(hidden) && hidden > 0) {
+    account.notes.push({
+      pool: "unknown",
+      code: "HOLDINGS_HIDDEN",
+      message: `account: ${hidden} holdings of ${strategyName} are not in the answer; the weights may be incomplete.`
+    });
+  }
+}
+function readAccount(accountJson) {
+  const account = {
+    usdByPool: /* @__PURE__ */ new Map(),
+    holdingsUsd: 0,
+    idleUsd: 0,
+    allIdle: true,
+    connectedCount: 0,
+    totalsUsd: [],
+    allTotals: true,
+    notes: [],
+    strategyNames: [],
+    waiting: void 0
+  };
+  const connected = asObjects(dataOf(accountJson).workspaces).filter((w) => w.connected === true);
+  account.connectedCount = connected.length;
+  for (const workspace of connected) {
+    if (isDecimal(workspace.idleUsd)) {
+      account.idleUsd += Number(workspace.idleUsd);
+    } else {
+      account.allIdle = false;
+    }
+    if (isDecimal(workspace.totalValueUsd)) {
+      account.totalsUsd.push(Number(workspace.totalValueUsd));
+    } else {
+      account.allTotals = false;
+    }
+    if (Array.isArray(workspace.changes)) {
+      const rows = asObjects(workspace.changes).filter((c) => c.awaitingSignature);
+      account.waiting = (account.waiting ?? 0) + rows.length;
+    }
+    for (const strategy of asObjects(workspace.strategies)) {
+      if (strategy.status === "live") {
+        readStrategy(strategy, account);
+      }
+    }
+  }
+  return account;
+}
+function buildHoldings(account) {
+  const rounded = [...account.usdByPool].map(([pool, sum]) => ({ pool, usd: round(sum, 2) })).filter((holding) => holding.usd !== 0);
+  const holdingsUsd = rounded.reduce((sum, holding) => sum + holding.usd, 0);
+  const partial = !(account.allTotals && account.totalsUsd.length > 0);
+  const totalUsd = partial ? round(holdingsUsd + account.idleUsd, 2) : round(
+    account.totalsUsd.reduce((sum, value) => sum + value, 0),
+    2
+  );
+  const holdings = rounded.map((holding) => ({
+    ...holding,
+    pct: totalUsd === 0 ? 0 : round(holding.usd / totalUsd * 100, 2)
+  })).sort((a, b) => b.usd - a.usd || (a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0));
+  return { totalUsd, holdings, partial };
+}
+var REBALANCE_TYPES = ["rebalance", "change"];
+var FINISHED_OUTCOMES = ["done", "partly_done"];
+function finishedRebalanceTime(row) {
+  const finished = REBALANCE_TYPES.includes(row.type) && FINISHED_OUTCOMES.includes(row.outcome);
+  if (!finished) {
+    return void 0;
+  }
+  const time = [row.finalAt, row.recordedAt, row.landedAt].find((t) => isoInstant(t) !== void 0);
+  return typeof time === "string" ? time : void 0;
+}
+function lastRebalanceAt(activityJson) {
+  const transactions = dataOf(activityJson).transactions;
+  if (!Array.isArray(transactions)) {
+    return void 0;
+  }
+  const unavailable = activityJson.unavailable;
+  const transactionsFailed = Array.isArray(unavailable) && asObjects(unavailable).some(
+    (entry) => typeof entry.path === "string" && (entry.path === "transactions" || entry.path.startsWith("transactions[") || entry.path === "data.transactions" || entry.path.startsWith("data.transactions["))
+  );
+  if (transactionsFailed) {
+    return void 0;
+  }
+  let latest = null;
+  for (const row of asObjects(transactions)) {
+    const time = finishedRebalanceTime(row);
+    if (time !== void 0 && (latest === null || (instant(time) ?? 0) > (instant(latest) ?? 0))) {
+      latest = time;
+    }
+  }
+  const cursor = dataOf(activityJson).nextCursor;
+  const olderUnread = typeof cursor === "string" && cursor !== "";
+  return latest === null && olderUnread ? void 0 : latest;
+}
+var REQUIRED_POOL_KEYS = ["poolSlug", "name", "chain", "asset", "project"];
+var present = (value) => value !== void 0 && value !== null;
+var nested = (row, key) => isObject(row[key]) ? row[key] : {};
+function invalidValue(row) {
+  const windows = nested(row, "apyWindows");
+  const checks = [
+    ["apy", nested(row, "apy").value],
+    ["tvl", nested(row, "tvl").value],
+    ["apyWindows.30d", nested(windows, "30d").value]
+  ];
+  return checks.find(([, value]) => present(value) && !isNumber(value))?.[0];
+}
+function apy30d(row) {
+  const window30 = nested(nested(row, "apyWindows"), "30d").value;
+  if (isNumber(window30)) {
+    return round(window30, 4);
+  }
+  const apy = nested(row, "apy");
+  if (apy.window === "30d" && isNumber(apy.value)) {
+    return round(apy.value, 4);
+  }
+  const points = asObjects(nested(nested(row, "history"), "apyDailyPct").points).filter((point) => isNumber(point.v) && instant(point.t) !== void 0).sort((a, b) => (instant(a.t) ?? 0) - (instant(b.t) ?? 0)).slice(-30);
+  if (points.length < 30) {
+    return void 0;
+  }
+  return round(points.reduce((sum, point) => sum + point.v, 0) / 30, 4);
+}
+function poolStatus(row) {
+  if (row.shutdown === true || row.stage === "winding_down" || row.stage === "archived") {
+    return "closed";
+  }
+  if (row.withdrawalState === "paused" || row.depositsEnabled === false) {
+    return "paused";
+  }
+  if (row.stage === "live" && row.withdrawalState === "open") {
+    return "active";
+  }
+  return void 0;
+}
+function buildPool(row) {
+  const apyPct = apy30d(row);
+  const tvl = nested(row, "tvl").value;
+  const status = poolStatus(row);
+  return {
+    pool: row.poolSlug,
+    name: row.name,
+    chain: row.chain,
+    asset: row.asset,
+    protocol: row.project,
+    ...apyPct !== void 0 ? { apyPct } : {},
+    ...isNumber(tvl) ? { tvlUsd: round(tvl, 2) } : {},
+    ...typeof row.curator === "string" ? { curator: row.curator.toLowerCase() } : row.curator === null ? { curator: null } : {},
+    ...status !== void 0 ? { status } : {}
+  };
+}
+function rowProblem(row, kept) {
+  const missing = REQUIRED_POOL_KEYS.find((key) => !isText(row[key]));
+  if (missing === "poolSlug") {
+    return {
+      pool: "unknown",
+      code: "POOL_FIELD_MISSING",
+      message: "markets: a pool row has no poolSlug; the pool is left out."
+    };
+  }
+  const pool = row.poolSlug;
+  if (missing !== void 0) {
+    return {
+      pool,
+      code: "POOL_FIELD_MISSING",
+      message: `markets: ${pool} has no ${missing}; the pool is left out.`
+    };
+  }
+  const invalid = invalidValue(row);
+  if (invalid !== void 0) {
+    return {
+      pool,
+      code: "POOL_VALUE_INVALID",
+      message: `markets: ${pool} has a ${invalid} that is not a number; the pool is left out.`
+    };
+  }
+  if (kept.has(pool)) {
+    return {
+      pool,
+      code: "POOL_DUPLICATE",
+      message: `markets: ${pool} appears twice; the second row is left out.`
+    };
+  }
+  return void 0;
+}
+function readMarkets(marketsJson) {
+  const pools = [];
+  const notes = [];
+  const kept = /* @__PURE__ */ new Set();
+  for (const row of asObjects(dataOf(marketsJson).pools)) {
+    const problem = rowProblem(row, kept);
+    if (problem) {
+      notes.push(problem);
+      continue;
+    }
+    const pool = buildPool(row);
+    kept.add(pool.pool);
+    pools.push(pool);
+    if (pool.apyPct === void 0) {
+      notes.push({
+        pool: pool.pool,
+        code: "APY_30D_UNKNOWN",
+        message: `markets: ${pool.pool} has no 30-day yield; its yield is unknown.`
+      });
+    }
+  }
+  return { pools, notes };
+}
+function buildSnapshot(input) {
+  const account = readAccount(input.account);
+  const { totalUsd, holdings, partial } = buildHoldings(account);
+  const markets = readMarkets(input.markets);
+  const keptPools = new Set(markets.pools.map((pool) => pool.pool));
+  const heldNotes = holdings.filter((holding) => !keptPools.has(holding.pool)).map((holding) => ({
+    pool: holding.pool,
+    code: "HELD_POOL_NOT_IN_MARKETS",
+    message: `markets: ${holding.pool} is held but has no market data.`
+  }));
+  const rebalance = lastRebalanceAt(input.activity);
+  return {
+    schema: "snapshot.output.v1",
+    ok: true,
+    asOf: oldestAsOf([input.account, input.markets, input.activity]),
+    portfolio: {
+      totalUsd,
+      ...account.allIdle && account.connectedCount > 0 ? { idleUsd: round(account.idleUsd, 2) } : {},
+      holdings,
+      strategyNames: account.strategyNames,
+      ...account.waiting !== void 0 ? { waitingForSignature: account.waiting } : {},
+      ...rebalance !== void 0 ? { lastRebalanceAt: rebalance } : {}
+    },
+    pools: markets.pools,
+    notes: [
+      ...account.notes,
+      ...partial ? [
+        {
+          pool: "unknown",
+          code: "TOTAL_PARTIAL",
+          message: "account: Brava did not return the total balance; the total is the listed holdings plus idle money and may be too low."
+        }
+      ] : [],
+      ...markets.notes,
+      ...heldNotes
+    ]
+  };
+}
+
+// src/use-cases/build-snapshot.ts
+var SAVED = ["account.json", "markets.json", "activity.json"].map((name) => ({
+  name,
+  from: workspace_files_default.find((file) => file.name === name)?.from ?? name,
+  tool: `brava_${name.replace(".json", "")}`
+}));
+function missingError(dir, missing) {
+  const names = missing.map((file) => file.name);
+  return makeError("MISSING_INPUT", {
+    message: `snapshot found no saved Brava answers for ${names.join(", ")} in ${dir}.`,
+    missing: names,
+    next: `save the missing Brava answers in ${dir}: ${missing.map((file) => `${file.name} from ${file.from}`).join("; ")}`
+  });
+}
+function unreadableError(path2, file, reason) {
+  return makeError("INVALID_INPUT", {
+    message: `snapshot could not read ${path2}: ${reason}.`,
+    missing: ["--in"],
+    next: `save the ${file.tool} answer again as ${file.name}, exactly as Brava returned it`
+  });
+}
+function runSnapshot(request, deps) {
+  const checked = checkInput("snapshot", snapshotInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const dir = checked.input.in;
+  const unreadable = [];
+  const texts2 = SAVED.map((file) => {
+    const path2 = pathInFolder(dir, file.name);
+    try {
+      return deps.reader.readText(path2);
+    } catch {
+      unreadable.push(unreadableError(path2, file, "not readable"));
+      return void 0;
+    }
+  });
+  const failedRead = unreadable[0];
+  if (failedRead) {
+    return failedRead;
+  }
+  const missing = SAVED.filter((_, i) => texts2[i] === void 0);
+  if (missing.length > 0) {
+    return missingError(dir, missing);
+  }
+  const parsed = [];
+  for (const [i, file] of SAVED.entries()) {
+    const path2 = pathInFolder(dir, file.name);
+    let json;
+    try {
+      json = JSON.parse(texts2[i] ?? "");
+    } catch {
+      return unreadableError(path2, file, "not JSON");
+    }
+    const problem = savedAnswerProblem(json);
+    if (problem !== void 0) {
+      return unreadableError(path2, file, problem);
+    }
+    parsed.push(json);
+  }
+  const answer = buildSnapshot({ account: parsed[0], markets: parsed[1], activity: parsed[2] });
+  const checkedAnswer = checkOutput("snapshot", snapshotOutput, answer);
+  if (checkedAnswer !== answer) {
+    return checkedAnswer;
+  }
+  const failed2 = writeOut(deps.writer, checked.input.out, jsonText(answer), "snapshot");
+  return failed2 ?? answer;
+}
+
+// data/mandate-catalog.json
+var mandate_catalog_default = {
+  schema: "mandate-catalog.v1",
+  fields: [
+    {
+      id: "allowedAssets",
+      group: "universe",
+      type: "assetList",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "Which coins may the treasury hold?",
+      explanation: "Only pools of these coins are used. Write each coin as Brava shows it, like USDC.",
+      label: "Coins allowed"
+    },
+    {
+      id: "allowedChains",
+      group: "universe",
+      type: "chainList",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: [
+        { value: "ethereum", label: "Ethereum" },
+        { value: "base", label: "Base" },
+        { value: "arbitrum", label: "Arbitrum" }
+      ],
+      question: "Which networks may the money be on?",
+      explanation: "Brava works on Ethereum, Base and Arbitrum. Pools on other networks are never used.",
+      label: "Networks allowed"
+    },
+    {
+      id: "bannedProtocols",
+      group: "universe",
+      type: "textList",
+      unit: null,
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "Is there any protocol you never want to use?",
+      explanation: "A protocol is the app that runs the pool, like Aave or Morpho. Pools of a banned protocol are never used.",
+      label: "Banned protocols"
+    },
+    {
+      id: "bannedCurators",
+      group: "universe",
+      type: "curatorList",
+      unit: null,
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "Is there any curator you never want to use?",
+      explanation: "A curator is the company that picks where a vault lends. A ban is checked by the curator's address; a curator named without an address is recorded, not checked.",
+      label: "Banned curators"
+    },
+    {
+      id: "minPoolTvlUsd",
+      group: "universe",
+      type: "usd",
+      unit: "usd",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "What is the smallest pool size, in US dollars, you accept?",
+      explanation: "Pool size is the total money in the pool (TVL). Smaller pools are never used.",
+      label: "Minimum pool size"
+    },
+    {
+      id: "maxPerPoolPct",
+      group: "caps",
+      type: "pct",
+      unit: "pct",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "At most what share of the treasury may sit in one pool?",
+      explanation: "A percentage of the whole treasury. 50% means the money is always split over at least two pools.",
+      label: "Most in one pool"
+    },
+    {
+      id: "maxPerProtocolPct",
+      group: "caps",
+      type: "pct",
+      unit: "pct",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "At most what share of the treasury may sit in one protocol?",
+      explanation: "A percentage of the whole treasury, counting every pool of the same protocol together.",
+      label: "Most in one protocol"
+    },
+    {
+      id: "maxPerChainPct",
+      group: "caps",
+      type: "capMap",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: "allowedChains",
+      options: null,
+      question: "Should any network hold at most a set share of the treasury?",
+      explanation: "A percentage of the whole treasury per network, for example Arbitrum at most 30%. Networks without a share have no extra limit.",
+      label: "Most per network"
+    },
+    {
+      id: "maxPerAssetPct",
+      group: "caps",
+      type: "capMap",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: "allowedAssets",
+      options: null,
+      question: "Should any coin hold at most a set share of the treasury?",
+      explanation: "A percentage of the whole treasury per coin, for example USDT at most 20%. Coins without a share have no extra limit.",
+      label: "Most per coin"
+    },
+    {
+      id: "minNetGainPp",
+      group: "rebalance",
+      type: "pp",
+      unit: "pp",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "How much better must the yield get before the money moves?",
+      explanation: "In percentage points of yearly yield: 0.5 means a move must add at least half a point, for example from 4.0% to 4.5%.",
+      label: "Minimum gain to move"
+    },
+    {
+      id: "yieldWindow",
+      group: "rebalance",
+      type: "window",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: [
+        { value: "7d", label: "7 days" },
+        { value: "30d", label: "30 days" }
+      ],
+      question: "Should yields be compared over the last 7 days or the last 30 days?",
+      explanation: "The yield of each pool is averaged over this window, so one noisy day does not trigger a move.",
+      label: "Yield window"
+    },
+    {
+      id: "minDaysBetweenMoves",
+      group: "rebalance",
+      type: "days",
+      unit: "days",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "How many days at least between two moves?",
+      explanation: "After a move, the team waits this many days before proposing another one.",
+      label: "Minimum days between moves"
+    },
+    {
+      id: "breachForcesMove",
+      group: "rebalance",
+      type: "boolean",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "If a limit is broken, should the team propose a move even below the minimum gain and before the minimum days?",
+      explanation: "Yes means a broken limit always leads to a proposal to fix it. No means the minimum gain and the minimum days still apply.",
+      label: "A broken limit forces a move"
+    },
+    {
+      id: "notes",
+      group: "notes",
+      type: "noteList",
+      unit: null,
+      required: false,
+      checked: "recorded",
+      dependsOn: null,
+      options: null,
+      question: "Anything else the team should know?",
+      explanation: "Notes are kept with the policy and shown to the team. They are recorded, not checked.",
+      label: "Notes"
+    }
+  ]
+};
+
+// src/core/mandate-catalog.ts
+var FIELD_TYPES = [
+  "assetList",
+  "chainList",
+  "textList",
+  "curatorList",
+  "usd",
+  "pct",
+  "capMap",
+  "pp",
+  "window",
+  "days",
+  "boolean",
+  "noteList"
+];
+var LIST_TYPES = [
+  "assetList",
+  "chainList",
+  "textList",
+  "curatorList",
+  "noteList"
+];
+var fieldOption = external_exports.object({ value: external_exports.string().min(1), label: external_exports.string().min(1) }).strict();
+var catalogFieldV1 = external_exports.object({
+  id: external_exports.string().min(1),
+  group: external_exports.string().min(1),
+  type: external_exports.enum(FIELD_TYPES),
+  unit: external_exports.string().nullable(),
+  required: external_exports.boolean(),
+  checked: external_exports.enum(["checked", "recorded"]),
+  dependsOn: external_exports.string().nullable(),
+  options: external_exports.array(fieldOption).nullable(),
+  question: external_exports.string().min(1),
+  explanation: external_exports.string().min(1),
+  label: external_exports.string().min(1)
+}).strict();
+var mandateCatalogV1 = external_exports.object({ schema: external_exports.literal("mandate-catalog.v1"), fields: external_exports.array(catalogFieldV1).min(1) }).strict();
+function catalogRuleProblems(catalog) {
+  const problems = [];
+  const seen = /* @__PURE__ */ new Map();
+  for (const field of catalog.fields) {
+    if (field.dependsOn !== null) {
+      const dependency = seen.get(field.dependsOn);
+      if (dependency === void 0 || !LIST_TYPES.includes(dependency.type)) {
+        problems.push(
+          `${field.id} depends on ${field.dependsOn}, which is not an earlier list field.`
+        );
+      }
+    }
+    if (field.type === "capMap" && field.dependsOn === null) {
+      problems.push(`${field.id} is a cap map with no dependsOn.`);
+    }
+    if (!field.required && field.type !== "capMap" && !LIST_TYPES.includes(field.type)) {
+      problems.push(
+        `${field.id} is optional but is not a list or a cap map, so it has no empty value.`
+      );
+    }
+    seen.set(field.id, field);
+  }
+  return problems;
+}
+function loadCatalog(json) {
+  const parsed = mandateCatalogV1.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(`The mandate catalog is not a valid mandate-catalog.v1: ${issues.join("; ")}`);
+  }
+  const problems = catalogRuleProblems(parsed.data);
+  if (problems.length > 0) {
+    throw new Error(`The mandate catalog breaks its rules: ${problems.join(" ")}`);
+  }
+  return parsed.data;
+}
+var CATALOG = loadCatalog(mandate_catalog_default);
+var CATALOG_FIELDS = CATALOG.fields;
+function catalogField(id) {
+  return CATALOG_FIELDS.find((field) => field.id === id);
+}
+function unknownFieldIds(ids) {
+  return ids.filter((id) => catalogField(id) === void 0).sort();
+}
+function emptyValue(field) {
+  return field.type === "capMap" ? {} : [];
+}
+
+// src/core/mandate-fields.ts
+var ASSET = /^[A-Z0-9.]{2,12}$/;
+var ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function firstRepeat(items, key) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of items) {
+    const k = key(item);
+    if (k === null) {
+      continue;
+    }
+    if (seen.has(k)) {
+      return item;
+    }
+    seen.add(k);
+  }
+  return void 0;
+}
+var isString = (value) => typeof value === "string";
+var isWhole = (value) => Number.isFinite(value) && Number.isInteger(value) && value >= 0;
+var isShare = (value) => Number.isFinite(value) && value > 0 && value <= 100;
+var isPoints = (value) => Number.isFinite(value) && value >= 0;
+function isCuratorShape(item) {
+  if (!isPlainObject(item)) {
+    return false;
+  }
+  const keysOk = Object.keys(item).every((key) => key === "name" || key === "address");
+  const address = item.address;
+  return keysOk && isString(item.name) && (address === null || isString(address));
+}
+function assetListRule(field, items) {
+  if (items.length === 0 && field.required) {
+    return { code: "MISSING", message: `${field.label}: name at least one coin.` };
+  }
+  const bad = items.find((item) => !ASSET.test(item));
+  if (bad !== void 0) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label}: "${bad}" is not a coin code (2 to 12 capital letters, digits or dots, like USDC).`
+    };
+  }
+  const repeat = firstRepeat(items, (item) => item);
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
+}
+function chainListRule(field, items) {
+  if (items.length === 0 && field.required) {
+    return { code: "MISSING", message: `${field.label}: name at least one network.` };
+  }
+  const values = (field.options ?? []).map((option) => option.value);
+  const bad = items.find((item) => !values.includes(item));
+  if (bad !== void 0) {
+    return {
+      code: "NOT_AN_OPTION",
+      message: `${field.label}: "${bad}" is not one of ${values.join(", ")}.`
+    };
+  }
+  const repeat = firstRepeat(items, (item) => item);
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
+}
+function textListRule(field, items, noRepeats) {
+  if (items.some((item) => item === "")) {
+    return { code: "OUT_OF_RANGE", message: `${field.label}: an entry is empty.` };
+  }
+  const repeat = noRepeats ? firstRepeat(items, (item) => item.toLowerCase()) : void 0;
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
+}
+function curatorListRule(field, items) {
+  if (items.some((item) => item.name === "")) {
+    return { code: "OUT_OF_RANGE", message: `${field.label}: a curator has no name.` };
+  }
+  const bad = items.find((item) => item.address !== null && !ADDRESS.test(item.address));
+  if (bad !== void 0) {
+    return {
+      code: "BAD_ADDRESS",
+      message: `${field.label}: the address of ${bad.name} is not 0x followed by 40 hex digits.`
+    };
+  }
+  const byName = firstRepeat(items, (item) => item.name.toLowerCase());
+  const byAddress = firstRepeat(items, (item) => item.address?.toLowerCase() ?? null);
+  const repeat = byName ?? byAddress;
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: ${repeat.name} is listed twice.` };
+}
+function capMapRule(field, caps, allowed) {
+  const entries = Object.entries(caps);
+  if (entries.some(([, value]) => typeof value !== "number")) {
+    return { code: "WRONG_TYPE", message: `${field.label}: every limit must be a number.` };
+  }
+  const outside = entries.find(([, value]) => !isShare(value));
+  if (outside !== void 0) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label}: ${outside[0]} must be more than 0% and at most 100%; got ${String(outside[1])}.`
+    };
+  }
+  const notAllowed = entries.find(([key]) => !allowed.includes(key));
+  return notAllowed === void 0 ? void 0 : {
+    code: "NOT_ALLOWED",
+    message: `${field.label}: ${notAllowed[0]} is not in the allowed list.`
+  };
+}
+function numberRule(field, value) {
+  const fits = field.type === "pct" ? isShare(value) : field.type === "pp" ? isPoints(value) : isWhole(value);
+  if (fits) {
+    return void 0;
+  }
+  const need = field.type === "pct" ? "more than 0 and at most 100" : field.type === "pp" ? "a finite number, 0 or more" : "a whole number, 0 or more";
+  return {
+    code: "OUT_OF_RANGE",
+    message: `${field.label} must be ${need}; got ${String(value)}.`
+  };
+}
+var wrongType = (field, need) => ({
+  code: "WRONG_TYPE",
+  message: `${field.label} must be ${need}.`
+});
+function listRule(field, items) {
+  if (field.type === "curatorList") {
+    if (!items.every(isCuratorShape)) {
+      return wrongType(field, "a list of { name, address } entries (address may be null)");
+    }
+    return curatorListRule(field, items);
+  }
+  if (!items.every(isString)) {
+    return wrongType(field, "a list of texts");
+  }
+  if (field.type === "assetList") {
+    return assetListRule(field, items);
+  }
+  if (field.type === "chainList") {
+    return chainListRule(field, items);
+  }
+  return textListRule(field, items, field.type === "textList");
+}
+function fieldRule(field, value, allowed = []) {
+  if (value === void 0 || value === null) {
+    return field.required ? { code: "MISSING", message: `${field.label} is missing.` } : void 0;
+  }
+  switch (field.type) {
+    case "assetList":
+    case "chainList":
+    case "textList":
+    case "curatorList":
+    case "noteList":
+      return Array.isArray(value) ? listRule(field, value) : wrongType(field, "a list");
+    case "capMap":
+      return isPlainObject(value) ? capMapRule(field, value, allowed) : wrongType(field, "an object of limits");
+    case "usd":
+    case "pct":
+    case "pp":
+    case "days":
+      return typeof value === "number" ? numberRule(field, value) : wrongType(field, "a number");
+    case "window": {
+      if (!isString(value)) {
+        return wrongType(field, "a text");
+      }
+      const values = (field.options ?? []).map((option) => option.value);
+      return values.includes(value) ? void 0 : {
+        code: "NOT_AN_OPTION",
+        message: `${field.label}: "${value}" is not one of ${values.join(", ")}.`
+      };
+    }
+    case "boolean":
+      return typeof value === "boolean" ? void 0 : wrongType(field, "true or false");
+  }
+}
+function allowedKeys(field, fields) {
+  if (field.dependsOn === null) {
+    return [];
+  }
+  const dependency = catalogField(field.dependsOn);
+  const value = fields[field.dependsOn];
+  if (dependency === void 0 || fieldRule(dependency, value) !== void 0) {
+    return [];
+  }
+  return Array.isArray(value) ? value.filter(isString) : [];
+}
+function fieldProblems(fields) {
+  const problems = [];
+  for (const field of CATALOG_FIELDS) {
+    const broken = fieldRule(field, fields[field.id], allowedKeys(field, fields));
+    if (broken !== void 0) {
+      problems.push({ field: field.id, ...broken });
+    }
+  }
+  return problems;
+}
+
+// src/core/mandate-hash.ts
+import { createHash } from "crypto";
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  if (typeof value === "object" && value !== null) {
+    const record = value;
+    const entries = Object.keys(record).sort().filter((key) => record[key] !== void 0).map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+function mandateHash(client, fields) {
+  return createHash("sha256").update(canonicalJson({ client, fields })).digest("hex");
+}
+
+// src/core/mandate-validate.ts
+var IDENTITY_KEYS = [
+  "schema",
+  "client",
+  "version",
+  "status",
+  "reason",
+  "basedOn",
+  "confirmedBy",
+  "confirmedAt",
+  "confirmationWords",
+  "hash"
+];
+var CONFIRMATION_KEYS = ["confirmedBy", "confirmedAt", "confirmationWords"];
+var KNOWN_TOP_KEYS = [...IDENTITY_KEYS, "fields"];
+var badIdentity = (field, message) => ({
+  field,
+  code: "BAD_IDENTITY",
+  message
+});
+function breaksStatusRule(status, value) {
+  if (status === "draft") {
+    return value !== null;
+  }
+  if (status === "active" || status === "superseded") {
+    return value === null;
+  }
+  return false;
+}
+function identityProblems(doc) {
+  const shape = mandateV1.shape;
+  const problems = [];
+  for (const key of IDENTITY_KEYS) {
+    const value = doc[key];
+    if (!shape[key].safeParse(value).success) {
+      problems.push(badIdentity(key, `${key} is missing or not what mandate.v1 allows.`));
+      continue;
+    }
+    if (CONFIRMATION_KEYS.includes(key) && breaksStatusRule(doc.status, value)) {
+      problems.push(
+        badIdentity(
+          key,
+          doc.status === "draft" ? `${key} must be null on a draft.` : `${key} must be set on a confirmed version.`
+        )
+      );
+    }
+  }
+  if (!isPlainObject(doc.fields)) {
+    problems.push(badIdentity("fields", "fields must be an object of the catalog fields."));
+  }
+  return problems;
+}
+function unknownKeys(record, known) {
+  return Object.keys(record).filter((key) => !known.includes(key)).sort().map((key) => ({ field: key, code: "UNKNOWN_FIELD", message: `${key} is not a known field.` }));
+}
+function mandateProblems(doc) {
+  const problems = identityProblems(doc);
+  const fields = doc.fields;
+  if (isPlainObject(fields)) {
+    problems.push(...fieldProblems(fields));
+    const known = CATALOG_FIELDS.map((field) => field.id);
+    problems.push(...unknownKeys(fields, known));
+  }
+  problems.push(...unknownKeys(doc, KNOWN_TOP_KEYS));
+  if (problems.length > 0 || !isPlainObject(fields)) {
+    return problems;
+  }
+  const expected = mandateHash(doc.client, fields);
+  return expected === doc.hash ? [] : [
+    {
+      field: "hash",
+      code: "HASH_MISMATCH",
+      message: `The hash does not match the content: a value was changed without a new version (expected ${expected}).`
+    }
+  ];
+}
+
+// src/use-cases/read-contract-file.ts
+var anyObject = external_exports.record(external_exports.string(), external_exports.unknown());
+function readContractFile2(reader, path2, contract, schemaName, name = path2) {
+  const text = reader.readText(path2);
+  if (text === void 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${path2} does not exist.`,
+        missing: [name],
+        next: `check the path ${path2}`
+      })
+    };
+  }
+  const invalid = (why) => ({
+    ok: false,
+    error: makeError("INVALID_INPUT", {
+      message: `${path2} ${why}.`,
+      missing: [name],
+      next: `fix ${path2} so it is a valid ${schemaName} file`
+    })
+  });
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return invalid("is not JSON");
+  }
+  const parsed = contract.safeParse(json);
+  if (!parsed.success) {
+    return invalid(
+      `does not match its contract: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`).join("; ")}`
+    );
+  }
+  return { ok: true, value: parsed.data, raw: json };
+}
+function rawKeys(raw) {
+  return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? Object.keys(raw) : [];
+}
+function invalidInput(message, missing, next) {
+  return makeError("INVALID_INPUT", { message, missing, next });
+}
+function unknownFieldsError(ids, where, next, missing) {
+  const unknown = unknownFieldIds(ids);
+  if (unknown.length === 0) {
+    return void 0;
+  }
+  return invalidInput(
+    `${where} has fields that are not in the mandate catalog: ${unknown.join(", ")}.`,
+    missing ?? unknown,
+    next
+  );
+}
+
+// src/use-cases/check-mandate.ts
+function runCheckMandate(request, deps) {
+  const checked = checkInput("mandate check", mandateCheckInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const read = readContractFile2(deps.mandates, checked.input.mandate, anyObject, "mandate.v1");
+  if (!read.ok) {
+    return read.error;
+  }
+  const problems = mandateProblems(read.raw);
+  return checkOutput("mandate check", mandateCheckOutput, {
+    schema: "mandate-check.output.v1",
+    ok: true,
+    valid: problems.length === 0,
+    problems
+  });
+}
+
+// src/core/caps.ts
+var EPSILON2 = 1e-9;
+function round4(x) {
+  return Math.round(x * 1e4) / 1e4;
+}
+function includesNoCase(list, value) {
+  const wanted = value.toLowerCase();
+  return list.some((entry) => entry.toLowerCase() === wanted);
+}
+function capOf(policy, dimension, key) {
+  const cap2 = policy.caps[dimension];
+  if (!cap2) {
+    return void 0;
+  }
+  const same = dimension === "pool" ? (name) => name === key : (name) => name.toLowerCase() === key.toLowerCase();
+  const per = Object.entries(cap2.per ?? {}).find(([name]) => same(name));
+  return per ? per[1] : cap2.any;
+}
+function keyOf(pool, dimension) {
+  return dimension === "pool" ? pool.pool : pool[dimension];
+}
+
+// src/core/policy.ts
+var CAP_DIMENSIONS = ["pool", "protocol", "chain", "asset"];
+
+// src/core/compliance.ts
+function verdict(ok, unknownAs) {
+  if (ok === void 0) {
+    return unknownAs;
+  }
+  return ok ? "pass" : "fail";
+}
+var joined = (list) => list ? list.join(", ") : null;
+function universeRules(policy, pool, unknownAs) {
+  const { universe } = policy;
+  const id = pool.pool;
+  const rules = [
+    {
+      rule: `universe.status:${id}`,
+      result: verdict(pool.status === void 0 ? void 0 : pool.status === "active", unknownAs),
+      actual: pool.status ?? null,
+      limit: "active"
+    },
+    {
+      rule: `universe.asset:${id}`,
+      result: verdict(
+        universe.assets ? includesNoCase(universe.assets, pool.asset) : void 0,
+        unknownAs
+      ),
+      actual: pool.asset,
+      limit: joined(universe.assets)
+    },
+    {
+      rule: `universe.chain:${id}`,
+      result: verdict(
+        universe.chains ? includesNoCase(universe.chains, pool.chain) : void 0,
+        unknownAs
+      ),
+      actual: pool.chain,
+      limit: joined(universe.chains)
+    }
+  ];
+  const bannedProtocols = universe.bannedProtocols ?? [];
+  if (bannedProtocols.length > 0) {
+    rules.push({
+      rule: `universe.protocol:${id}`,
+      result: verdict(!includesNoCase(bannedProtocols, pool.protocol), unknownAs),
+      actual: pool.protocol,
+      limit: `not ${bannedProtocols.join(", ")}`
+    });
+  }
+  const bannedCurators = universe.bannedCurators ?? [];
+  if (bannedCurators.length > 0) {
+    const curator = pool.curator;
+    let ok;
+    if (curator === void 0) {
+      ok = void 0;
+    } else {
+      ok = curator === null || !includesNoCase(bannedCurators, curator);
+    }
+    rules.push({
+      rule: `universe.curator:${id}`,
+      result: verdict(ok, unknownAs),
+      actual: curator === void 0 ? null : curator ?? "none",
+      limit: `not ${bannedCurators.join(", ")}`
+    });
+  }
+  if (universe.minPoolTvlUsd !== void 0) {
+    const min = universe.minPoolTvlUsd;
+    rules.push({
+      rule: `universe.minPoolTvlUsd:${id}`,
+      result: verdict(pool.tvlUsd === void 0 ? void 0 : pool.tvlUsd >= min, unknownAs),
+      actual: pool.tvlUsd ?? null,
+      limit: min
+    });
+  }
+  return rules;
+}
+function limitRules(policy, weights2, pools, unknownAs) {
+  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
+  const weighted = weights2.filter((w) => w.pct > 0);
+  const rules = [];
+  for (const weight2 of weighted) {
+    const pool = byId.get(weight2.pool);
+    if (!pool) {
+      rules.push({
+        rule: `pool.known:${weight2.pool}`,
+        result: unknownAs,
+        actual: null,
+        limit: null
+      });
+      continue;
+    }
+    rules.push(...universeRules(policy, pool, unknownAs));
+  }
+  const someUnknown = weighted.some((w) => !byId.has(w.pool));
+  for (const dimension of CAP_DIMENSIONS) {
+    const sums = /* @__PURE__ */ new Map();
+    const names = /* @__PURE__ */ new Map();
+    for (const weight2 of weighted) {
+      const pool = byId.get(weight2.pool);
+      let key;
+      if (dimension === "pool") {
+        key = weight2.pool;
+      } else if (pool) {
+        key = keyOf(pool, dimension);
+      } else {
+        continue;
+      }
+      const folded = dimension === "pool" ? key : key.toLowerCase();
+      if (!names.has(folded)) {
+        const first = dimension === "pool" ? void 0 : pools.find((p) => keyOf(p, dimension).toLowerCase() === folded);
+        names.set(folded, first ? keyOf(first, dimension) : key);
+      }
+      sums.set(folded, (sums.get(folded) ?? 0) + weight2.pct);
+    }
+    for (const [folded, sum] of sums) {
+      const name = names.get(folded) ?? folded;
+      const limit = capOf(policy, dimension, name);
+      if (limit === void 0) {
+        continue;
+      }
+      let ok = sum <= limit + EPSILON2;
+      const actual = shown(sum, ok === false && round4(sum) <= limit);
+      if (dimension !== "pool" && someUnknown && ok) {
+        ok = void 0;
+      }
+      rules.push({
+        rule: `cap.${dimension}:${name}`,
+        result: verdict(ok, unknownAs),
+        actual,
+        limit
+      });
+    }
+  }
+  return rules;
+}
+function shown(exact, roundingHidesTheFail) {
+  return roundingHidesTheFail ? exact : round4(exact);
+}
+function checkHoldings(policy, holdings, pools) {
+  const rules = limitRules(policy, holdings, pools, "fail");
+  return { pass: rules.every((r) => r.result === "pass"), rules };
+}
+function checkProposal(policy, weights2, pools) {
+  const exactTotal = weights2.reduce((sum, w) => sum + w.pct, 0);
+  const totalOk = Math.abs(exactTotal - 100) <= EPSILON2;
+  const total = shown(exactTotal, !totalOk && round4(exactTotal) === 100);
+  const rules = [
+    {
+      rule: "weights.total",
+      result: totalOk ? "pass" : "fail",
+      actual: total,
+      limit: 100
+    },
+    ...limitRules(policy, weights2, pools, "unknown")
+  ];
+  return { pass: rules.every((r) => r.result === "pass"), rules };
+}
+
+// src/use-cases/read-decision-files.ts
+var percent = external_exports.number().finite().min(0).max(100);
+var texts = external_exports.array(external_exports.string());
+var cap = external_exports.object({ any: percent.optional(), per: external_exports.record(percent).optional() }).strict();
+var mandateFile = external_exports.object({
+  universe: external_exports.object({
+    assets: texts.optional(),
+    chains: texts.optional(),
+    bannedProtocols: texts.optional(),
+    bannedCurators: texts.optional(),
+    minPoolTvlUsd: external_exports.number().finite().optional()
+  }).strict().optional(),
+  caps: external_exports.object({
+    pool: cap.optional(),
+    protocol: cap.optional(),
+    chain: cap.optional(),
+    asset: cap.optional()
+  }).strict().optional(),
+  rebalance: external_exports.object({
+    yieldWindowDays: external_exports.number().int().min(1).optional(),
+    minGainPp: external_exports.number().finite().optional(),
+    // At most 100 years, so the TOO_SOON date can always be written.
+    minDaysBetweenMoves: external_exports.number().int().min(0).max(36500).optional(),
+    breachForcesMove: external_exports.boolean().optional()
+  }).strict().optional(),
+  // Top-level fields the engine knowingly ignores (identity, reporting, notes; risk is v0.2).
+  // Any other top-level key is refused, so a misspelled `caps` never means "no caps".
+  schema: external_exports.unknown().optional(),
+  client: external_exports.unknown().optional(),
+  version: external_exports.unknown().optional(),
+  status: external_exports.unknown().optional(),
+  confirmation: external_exports.unknown().optional(),
+  hash: external_exports.unknown().optional(),
+  risk: external_exports.unknown().optional(),
+  reporting: external_exports.unknown().optional(),
+  notes: external_exports.unknown().optional()
+}).strict();
+var weight = external_exports.object({ pool: external_exports.string(), pct: percent });
+var uniquePools = (list) => new Set(list.map((item) => item.pool)).size === list.length;
+var weights = external_exports.array(weight).refine(uniquePools, { message: "a pool id repeats" });
+var snapshotFile = external_exports.object({
+  // Notes are ignored, except TOTAL_PARTIAL: the shares were computed against a partial sum.
+  notes: external_exports.array(external_exports.object({ code: external_exports.string() }).passthrough()).refine((list) => !list.some((note) => note.code === "TOTAL_PARTIAL"), {
+    message: "the snapshot has a TOTAL_PARTIAL note: Brava did not return the total balance, so the shares may be too high"
+  }).optional(),
+  portfolio: external_exports.object({
+    holdings: weights.refine(
+      (list) => list.reduce((sum, item) => sum + item.pct, 0) <= 100 + EPSILON2,
+      { message: "the holdings add up to more than 100%" }
+    ),
+    lastRebalanceAt: external_exports.string().datetime({ offset: true }).refine((time) => Number.isFinite(Date.parse(time)), { message: "not a real time" }).nullable().optional()
+  }),
+  pools: external_exports.array(
+    external_exports.object({
+      pool: external_exports.string(),
+      chain: external_exports.string(),
+      asset: external_exports.string(),
+      protocol: external_exports.string(),
+      curator: external_exports.string().nullable().optional(),
+      status: external_exports.enum(["active", "paused", "closed"]).optional(),
+      apyPct: external_exports.number().finite().optional(),
+      tvlUsd: external_exports.number().finite().optional()
+    })
+  ).refine(uniquePools, { message: "a pool id repeats" })
+});
+var proposalFile = external_exports.object({ weights });
+var FILE_FLAGS = [
+  { field: "mandate", flag: "--mandate", from: "brava-treasury mandate set" },
+  { field: "snapshot", flag: "--snapshot", from: "brava-treasury snapshot" },
+  { field: "proposal", flag: "--proposal", from: "brava-treasury decide" }
+];
+function toCap(input) {
+  return input ? { any: input.any, per: input.per } : void 0;
+}
+function toPolicy(mandate) {
+  const caps = {};
+  for (const dimension of CAP_DIMENSIONS) {
+    const value = toCap(mandate.caps?.[dimension]);
+    if (value) {
+      caps[dimension] = value;
+    }
+  }
+  return {
+    universe: { ...mandate.universe },
+    caps,
+    rebalance: { ...mandate.rebalance }
+  };
+}
+function parse(text, shape) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: "it is not JSON" };
+  }
+  const parsed = shape.safeParse(json);
+  if (parsed.success) {
+    return { ok: true, value: parsed.data };
+  }
+  const reason = parsed.error.issues.map((issue) => `${issue.path.join(".") || "the file"}: ${issue.message}`).join("; ");
+  return { ok: false, reason };
+}
+function readOrUndefined(reader, path2) {
+  try {
+    return reader.readText(path2);
+  } catch {
+    return void 0;
+  }
+}
+function readDecisionFiles(label, paths, reader) {
+  const wanted = FILE_FLAGS.filter((file) => paths[file.field] !== void 0);
+  const read = wanted.map((file) => ({
+    ...file,
+    text: readOrUndefined(reader, paths[file.field] ?? "")
+  }));
+  const missing = read.filter((file) => file.text === void 0);
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${label} cannot find the files for ${missing.map((f) => f.flag).join(", ")}.`,
+        missing: missing.map((f) => f.flag),
+        next: `create them first: ${missing.map((f) => `${f.flag} with ${f.from}`).join("; ")}`
+      })
+    };
+  }
+  const text = (field) => read.find((file) => file.field === field)?.text ?? "";
+  const mandate = parse(text("mandate"), mandateFile);
+  const snapshot = parse(text("snapshot"), snapshotFile);
+  const proposal = paths.proposal === void 0 ? void 0 : parse(text("proposal"), proposalFile);
+  const invalid = [
+    { flag: "--mandate", result: mandate },
+    { flag: "--snapshot", result: snapshot },
+    { flag: "--proposal", result: proposal }
+  ].flatMap(({ flag, result }) => result && !result.ok ? [{ flag, reason: result.reason }] : []);
+  if (invalid.length > 0 || !mandate.ok || !snapshot.ok || proposal && !proposal.ok) {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${label} cannot read ${invalid.map((f) => `${f.flag} (${f.reason})`).join(", ")}.`,
+        missing: invalid.map((f) => f.flag),
+        next: `fix ${invalid.map((f) => f.flag).join(" ")}: each must be a JSON file of the right shape`
+      })
+    };
+  }
+  return {
+    ok: true,
+    files: {
+      policy: toPolicy(mandate.value),
+      portfolio: {
+        holdings: snapshot.value.portfolio.holdings,
+        lastRebalanceAt: snapshot.value.portfolio.lastRebalanceAt
+      },
+      pools: snapshot.value.pools,
+      proposal: proposal?.ok ? proposal.value.weights : void 0
+    }
+  };
+}
+
+// src/use-cases/check-compliance.ts
+function runComply(request, deps) {
+  const checked = checkInput("comply", complyInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const read = readDecisionFiles("comply", checked.input, deps.reader);
+  if (!read.ok) {
+    return read.error;
+  }
+  const { policy, portfolio, pools } = read.files;
+  const result = checkHoldings(policy, portfolio.holdings, pools);
+  return checkOutput("comply", complyOutput, {
+    schema: "comply.output.v1",
+    ok: true,
+    pass: result.pass,
+    rules: result.rules
+  });
+}
+
+// src/use-cases/check-proposal.ts
+function runPolicyCheck(request, deps) {
+  const checked = checkInput("policy-check", policyCheckInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const read = readDecisionFiles("policy-check", checked.input, deps.reader);
+  if (!read.ok) {
+    return read.error;
+  }
+  const { policy, pools, proposal } = read.files;
+  const result = checkProposal(policy, proposal ?? [], pools);
+  return checkOutput("policy-check", policyCheckOutput, {
+    schema: "policy-check.output.v1",
+    ok: true,
+    pass: result.pass,
+    rules: result.rules
+  });
+}
+
+// src/core/report-check.ts
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var DATE_PATTERN = new RegExp(`\\b\\d{1,2} (?:${MONTHS.join("|")})\\b`, "g");
+var NUMBER_PATTERN = /(?<![A-Za-z0-9.,])(?:[-\u2212]\$?)?\.?[A-Za-z]*\d[\dA-Za-z]*(?:[.,]\d+[A-Za-z]*)*/g;
+var PLAIN_NUMBER = /^[-−]?\$?\d+(?:,\d{3})*(?:\.\d+)?$/;
+var HEADING_LIKE = [/^#/, /^\*\*/, /^[A-Za-z][A-Za-z ]{0,39}:/];
+var isBlank = (text) => text.trim() === "";
+var isHeadingLike = (text) => HEADING_LIKE.some((pattern2) => pattern2.test(text));
+var escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function dateLabel(value) {
+  const parts = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
+  const month = parts ? MONTHS[Number(parts[2]) - 1] : void 0;
+  return parts && month ? `${Number(parts[3])} ${month}` : void 0;
+}
+function expectedDateOf(spec, facts) {
+  return dateLabel(facts.find((fact2) => fact2.id === spec.header.dateFact)?.value);
+}
+var isWordChar = (char) => char !== void 0 && /[\p{L}\p{N}]/u.test(char);
+function blankWholeWords(text, value) {
+  let out = "";
+  let at = 0;
+  while (at < text.length) {
+    const found = text.indexOf(value, at);
+    if (found === -1) {
+      break;
+    }
+    const end = found + value.length;
+    const formattedNumberFollows = /\d$/.test(value) && /[.,]/.test(text[end] ?? "") && /\d/.test(text[end + 1] ?? "");
+    if (!isWordChar(text[found - 1]) && !isWordChar(text[end]) && !formattedNumberFollows) {
+      out += `${text.slice(at, found)} `;
+      at = end;
+    } else {
+      out += text.slice(at, found + 1);
+      at = found + 1;
+    }
+  }
+  return out + text.slice(at);
+}
+var decimalsOf = (shown2) => (shown2.split(".")[1] ?? "").length;
+var valueOf = (shown2) => Number(shown2.replace(/[,$]/g, "").replace(/\u2212/g, "-"));
+var unsourced = (line, shown2, owner) => finding("number.unsourced", `line ${line}: ${shown2} is not in the fact ledger.`, owner);
+var equalsFact = (shown2, fact2) => typeof fact2.value === "number" && round(fact2.value, decimalsOf(shown2)) === valueOf(shown2);
+function cutParts(spec, lines, headerLine) {
+  const parts = [];
+  const seen = /* @__PURE__ */ new Set();
+  let current;
+  lines.forEach((text, index) => {
+    const number = index + 1;
+    if (number <= headerLine || isBlank(text)) {
+      return;
+    }
+    const section = spec.sections.find((s) => text.startsWith(s.prefix));
+    if (section && !seen.has(section.name)) {
+      seen.add(section.name);
+      current = { kind: "section", name: section.name, lines: [number] };
+      parts.push(current);
+    } else if (section || isHeadingLike(text) || current === void 0) {
+      current = { kind: "block", lines: [number] };
+      parts.push(current);
+    } else {
+      current.lines.push(number);
+    }
+  });
+  return parts;
+}
+var finding = (rule, message, owner) => ({
+  rule,
+  severity: "error",
+  message,
+  ...owner ? { owner } : {}
+});
+var wrongDate = (line, date, expected, owner) => finding(
+  "date.wrong",
+  `line ${line}: the date ${date} is not the date of the data (${expected}).`,
+  owner
+);
+function headerFindings(spec, text, line, expected) {
+  const owner = { type: "header" };
+  const match = new RegExp(spec.header.pattern).exec(text);
+  if (!match) {
+    return [
+      finding(
+        "header",
+        `line ${line}: the first line must look like "${spec.header.example}".`,
+        owner
+      )
+    ];
+  }
+  const date = match.groups?.date;
+  return date !== void 0 && expected !== void 0 && date !== expected ? [wrongDate(line, date, expected, owner)] : [];
+}
+function structureFindings(spec, parts) {
+  const found = parts.flatMap((part) => part.kind === "section" ? [part.name] : []);
+  const specNames = spec.sections.map((section) => section.name);
+  const missing = specNames.filter((name) => !found.includes(name)).map(
+    (name) => finding("section.missing", `The section "${name}" is missing.`, { type: "section", name })
+  );
+  const expectedOrder = specNames.filter((name) => found.includes(name));
+  const ordered = found.every((name, index) => name === expectedOrder[index]);
+  const order = ordered ? [] : [
+    finding(
+      "section.order",
+      `The sections are in the order ${found.join(", ")}; the spec's order is ${specNames.join(", ")}.`
+    )
+  ];
+  const extra = parts.flatMap(
+    (part) => part.kind === "block" ? [
+      finding(
+        "section.extra",
+        `line ${part.lines[0]} starts text outside the spec's sections.`,
+        { type: "outside" }
+      )
+    ] : []
+  );
+  return [...missing, ...order, ...extra];
+}
+function bannedFindings(spec, text, line, owner) {
+  const patterns = spec.bannedPatterns.flatMap((banned) => {
+    const match = new RegExp(banned.pattern).exec(text);
+    return match ? [finding(banned.rule, `line ${line} ${banned.message}: ${match[0]}.`, owner)] : [];
+  });
+  const words = spec.bannedWords.filter((word) => new RegExp(`\\b${escapeRegExp(word)}\\b`, "i").test(text)).map((word) => finding("banned-word", `line ${line} uses the banned word "${word}".`, owner));
+  return [...patterns, ...words];
+}
+function withoutNonNumbers(spec, text) {
+  return [...spec.bannedPatterns.map((banned) => banned.pattern), ...spec.ignorePatterns].reduce(
+    (rest, pattern2) => rest.replace(new RegExp(pattern2, "g"), " "),
+    text
+  );
+}
+function withoutHeaderDate(spec, text) {
+  const match = new RegExp(spec.header.pattern).exec(text);
+  if (!match) {
+    return void 0;
+  }
+  const date = match.groups?.date;
+  if (date === void 0) {
+    return text;
+  }
+  const at = match.index + match[0].indexOf(date);
+  return `${text.slice(0, at)} ${text.slice(at + date.length)}`;
+}
+function bodyFindings(spec, text, line, owner, facts, expected) {
+  const textValues = facts.flatMap((fact2) => typeof fact2.value === "string" && fact2.value !== "" ? [fact2.value] : []).sort((a, b) => b.length - a.length);
+  const rest = textValues.reduce(blankWholeWords, withoutNonNumbers(spec, text));
+  const dateFindings = [];
+  const undated = expected === void 0 ? rest : rest.replace(DATE_PATTERN, (date) => {
+    if (date !== expected) {
+      dateFindings.push(wrongDate(line, date, expected, owner));
+    }
+    return " ";
+  });
+  const numbers = undated.match(NUMBER_PATTERN) ?? [];
+  const numberFindings = numbers.flatMap((shown2) => {
+    if (!PLAIN_NUMBER.test(shown2)) {
+      return [unsourced(line, shown2, owner)];
+    }
+    if (decimalsOf(shown2) > spec.maxDecimals) {
+      return [
+        finding(
+          "decimals",
+          `line ${line}: ${shown2} has more than ${spec.maxDecimals} decimals.`,
+          owner
+        )
+      ];
+    }
+    return facts.some((fact2) => equalsFact(shown2, fact2)) ? [] : [unsourced(line, shown2, owner)];
+  });
+  return { findings: [...dateFindings, ...numberFindings], numbers };
+}
+function ownerOfLines(parts, headerLine) {
+  const owners = /* @__PURE__ */ new Map([[headerLine, { type: "header" }]]);
+  for (const part of parts) {
+    const owner = part.kind === "section" ? { type: "section", name: part.name } : { type: "block" };
+    part.lines.forEach((line) => owners.set(line, owner));
+  }
+  return owners;
+}
+function requiredFindings(spec, parts, shown2, facts, lines) {
+  return spec.sections.flatMap((section) => {
+    const part = parts.find((p) => p.kind === "section" && p.name === section.name);
+    const isFallback = part !== void 0 && part.lines.length === 1 && lines[(part.lines[0] ?? 1) - 1]?.trim() === section.fallback;
+    if (!part || isFallback) {
+      return [];
+    }
+    const numbers = part.lines.flatMap((line) => shown2.get(line) ?? []);
+    return section.requiredFacts.flatMap((id) => {
+      const fact2 = facts.find((f) => f.id === id);
+      if (!fact2) {
+        return [
+          finding(
+            "fact.required",
+            `The section "${section.name}" must use its fallback sentence: the fact ledger has no ${id}.`,
+            { type: "section", name: section.name }
+          )
+        ];
+      }
+      if (fact2.value === 0 || numbers.some((number) => equalsFact(number, fact2))) {
+        return [];
+      }
+      return [
+        finding(
+          "fact.required",
+          `The section "${section.name}" does not show ${fact2.label} (${fact2.id}).`,
+          { type: "section", name: section.name }
+        )
+      ];
+    });
+  });
+}
+function analyzeDraft(spec, draft, facts) {
+  const lines = draft.split(/\r?\n/);
+  const nonBlank = lines.filter((text) => !isBlank(text)).length;
+  const headerLine = Math.max(1, lines.findIndex((text) => !isBlank(text)) + 1);
+  const expectedDate = expectedDateOf(spec, facts);
+  const parts = cutParts(spec, lines, headerLine);
+  const owners = ownerOfLines(parts, headerLine);
+  const length = nonBlank > spec.maxLines ? [
+    finding(
+      "length",
+      `The draft has ${nonBlank} lines; the spec allows at most ${spec.maxLines}.`
+    )
+  ] : [];
+  const perLine = [];
+  const shown2 = /* @__PURE__ */ new Map();
+  lines.forEach((text, index) => {
+    const owner = owners.get(index + 1);
+    if (!owner) {
+      return;
+    }
+    perLine.push(...bannedFindings(spec, text, index + 1, owner));
+    const checked = owner.type === "header" ? withoutHeaderDate(spec, text) : text;
+    if (checked !== void 0) {
+      const body = bodyFindings(spec, checked, index + 1, owner, facts, expectedDate);
+      perLine.push(...body.findings);
+      if (owner.type !== "header") {
+        shown2.set(index + 1, body.numbers);
+      }
+    }
+  });
+  const findings = [
+    ...length,
+    ...headerFindings(spec, lines[headerLine - 1] ?? "", headerLine, expectedDate),
+    ...structureFindings(spec, parts),
+    ...perLine,
+    ...requiredFindings(spec, parts, shown2, facts, lines)
+  ];
+  return { lines, headerLine, parts, findings, expectedDate };
+}
+function checkReport(spec, draft, facts) {
+  const findings = analyzeDraft(spec, draft, facts).findings.map(({ rule, severity, message }) => ({
+    rule,
+    severity,
+    message
+  }));
+  return { pass: findings.length === 0, findings };
+}
+
+// data/report-specs/digest.json
+var digest_default = {
+  schema: "report-spec.v1",
+  name: "digest",
+  maxLines: 12,
+  maxDecimals: 2,
+  header: {
+    pattern: "^Brava digest \xB7 (?<date>\\d{1,2} [A-Z][a-z]{2})(?: \xB7 \\S.*)?$",
+    dateFact: "asOf.date",
+    example: "Brava digest \xB7 8 Dec \xB7 Strategy 61",
+    fallback: "Brava digest \xB7 {date}"
+  },
+  sections: [
+    {
+      name: "Balance",
+      prefix: "Balance:",
+      requiredFacts: ["portfolio.totalUsd"],
+      fallback: "Balance: Brava did not return it today."
+    },
+    {
+      name: "Yield",
+      prefix: "Yield:",
+      requiredFacts: ["portfolio.apyPct"],
+      fallback: "Yield: Brava did not return it today."
+    },
+    {
+      name: "Flags on held pools",
+      prefix: "Flags on held pools:",
+      requiredFacts: ["portfolio.flaggedPoolCount"],
+      fallback: "Flags on held pools: Brava did not return them today."
+    },
+    {
+      name: "Waiting for signature",
+      prefix: "Waiting for signature:",
+      requiredFacts: ["portfolio.waitingForSignature"],
+      fallback: "Waiting for signature: Brava did not return it today."
+    }
+  ],
+  bannedWords: ["safe", "safest", "guaranteed", "risk-free", "recommend", "recommended"],
+  bannedPatterns: [
+    {
+      rule: "no-ids",
+      pattern: "\\b(?:tgt|tg|pf|ws|ex|tx|wr)_[A-Za-z0-9]+\\b|\\b0x[0-9a-fA-F]{8,}\\b|\\bc[a-z0-9]{24}\\b|\\b[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}\\b",
+      message: "shows a raw id"
+    },
+    {
+      rule: "no-tool-names",
+      pattern: "\\bbrava_[a-z_]+\\b",
+      message: "names a tool"
+    },
+    {
+      rule: "no-timestamps",
+      pattern: "\\b\\d{4}-\\d{2}-\\d{2}(?:T[0-9:.]+Z?)?",
+      message: "shows a long timestamp"
+    }
+  ],
+  ignorePatterns: ["\\b\\d+-day\\b"]
+};
+
+// src/contracts/report-spec.ts
+var pattern = external_exports.string().min(1);
+var reportSection = external_exports.object({
+  name: external_exports.string().min(1),
+  prefix: external_exports.string().min(1),
+  requiredFacts: external_exports.array(external_exports.string().min(1)),
+  fallback: external_exports.string().min(1)
+}).strict();
+var reportSpecV1 = external_exports.object({
+  schema: external_exports.literal("report-spec.v1"),
+  name: external_exports.string().min(1),
+  maxLines: external_exports.number().int().positive().describe("At most this many non-blank lines."),
+  maxDecimals: external_exports.number().int().min(0),
+  header: external_exports.object({
+    pattern: pattern.describe(
+      "The first line must match; a named group `date` holds the date."
+    ),
+    dateFact: external_exports.string().min(1).describe("The fact whose date the header must show."),
+    example: external_exports.string().min(1),
+    fallback: external_exports.string().min(1).describe('`{date}` is replaced by the date fact, as "8 Dec".')
+  }).strict(),
+  sections: external_exports.array(reportSection).min(1),
+  bannedWords: external_exports.array(external_exports.string().min(1)),
+  bannedPatterns: external_exports.array(
+    external_exports.object({ rule: external_exports.string().min(1), pattern, message: external_exports.string().min(1) }).strict()
+  ),
+  ignorePatterns: external_exports.array(pattern).describe("Text that is not a number, removed before the number check.")
+}).strict();
+
+// src/use-cases/report-specs.ts
+var REPORT_SPECS = {
+  digest: reportSpecV1.parse(digest_default)
+};
+function findReportSpec(name) {
+  return Object.hasOwn(REPORT_SPECS, name) ? REPORT_SPECS[name] : void 0;
+}
+
+// src/use-cases/check-report.ts
+function unknownSpecError(label, name) {
+  return makeError("INVALID_INPUT", {
+    message: `${label} has no spec called ${name}.`,
+    missing: ["--spec"],
+    next: `use --spec ${Object.keys(REPORT_SPECS).join(", ")}`
+  });
+}
+function runReportCheck(request, deps) {
+  const checked = checkInput("report check", reportCheckInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { draft, spec: specName2, facts } = checked.input;
+  const spec = findReportSpec(specName2);
+  if (!spec) {
+    return unknownSpecError("report check", specName2);
+  }
+  const draftFile = readTextFile(deps.reader, draft, "--draft", {
+    label: "report check",
+    next: "save the draft in a file and pass --draft <file>"
+  });
+  if (!draftFile.ok) {
+    return draftFile.error;
+  }
+  const factsFile = readContractFile(deps.reader, facts, "--facts", factsOutput, {
+    label: "report check",
+    contractName: "facts.output.v1",
+    next: "run brava-treasury facts --snapshot <file> --out <file> and pass it as --facts"
+  });
+  if (!factsFile.ok) {
+    return factsFile.error;
+  }
+  const result = checkReport(spec, draftFile.text, factsFile.value.facts);
+  return checkOutput("report check", reportCheckOutput, {
+    schema: "report-check.output.v1",
+    ok: true,
+    ...result
+  });
+}
+
+// src/core/allocate.ts
+var FULL = 1e4;
+function capHundredths(cap2) {
+  return Math.floor(cap2 * 100 + 1e-9);
+}
+function byYield(a, b) {
+  const diff = (b.apyPct ?? 0) - (a.apyPct ?? 0);
+  if (diff !== 0) {
+    return diff;
+  }
+  if (a.pool === b.pool) {
+    return 0;
+  }
+  return a.pool < b.pool ? -1 : 1;
+}
+function allocate(policy, eligible) {
+  const used = /* @__PURE__ */ new Map();
+  const usedKey = (pool, dimension) => dimension === "pool" ? `pool:${pool.pool}` : `${dimension}:${keyOf(pool, dimension).toLowerCase()}`;
+  let left = FULL;
+  const weights2 = [];
+  for (const pool of [...eligible].sort(byYield)) {
+    if (left === 0) {
+      break;
+    }
+    let room = left;
+    for (const dimension of CAP_DIMENSIONS) {
+      const cap2 = capOf(policy, dimension, keyOf(pool, dimension));
+      if (cap2 !== void 0) {
+        const taken = used.get(usedKey(pool, dimension)) ?? 0;
+        room = Math.min(room, Math.max(0, capHundredths(cap2) - taken));
+      }
+    }
+    if (room <= 0) {
+      continue;
+    }
+    for (const dimension of CAP_DIMENSIONS) {
+      const key = usedKey(pool, dimension);
+      used.set(key, (used.get(key) ?? 0) + room);
+    }
+    left -= room;
+    weights2.push({ pool: pool.pool, pct: room / 100 });
+  }
+  return left === 0 ? { ok: true, weights: weights2 } : { ok: false };
+}
+
+// src/core/eligibility.ts
+function exclusionOf(policy, pool) {
+  const { universe } = policy;
+  if (pool.status === void 0) {
+    return "UNKNOWN_STATUS";
+  }
+  if (pool.status === "paused") {
+    return "POOL_PAUSED";
+  }
+  if (pool.status === "closed") {
+    return "POOL_CLOSED";
+  }
+  if (!includesNoCase(universe.assets ?? [], pool.asset)) {
+    return "ASSET_NOT_ALLOWED";
+  }
+  if (!includesNoCase(universe.chains ?? [], pool.chain)) {
+    return "CHAIN_NOT_ALLOWED";
+  }
+  if (includesNoCase(universe.bannedProtocols ?? [], pool.protocol)) {
+    return "PROTOCOL_BANNED";
+  }
+  const bannedCurators = universe.bannedCurators ?? [];
+  if (bannedCurators.length > 0) {
+    if (pool.curator === void 0) {
+      return "UNKNOWN_CURATOR";
+    }
+    if (pool.curator !== null && includesNoCase(bannedCurators, pool.curator)) {
+      return "CURATOR_BANNED";
+    }
+  }
+  if (universe.minPoolTvlUsd !== void 0) {
+    if (pool.tvlUsd === void 0) {
+      return "UNKNOWN_TVL";
+    }
+    if (pool.tvlUsd < universe.minPoolTvlUsd) {
+      return "POOL_TOO_SMALL";
+    }
+  }
+  if (pool.apyPct === void 0) {
+    return "UNKNOWN_YIELD";
+  }
+  return void 0;
+}
+function eligiblePools(policy, pools) {
+  const result = { eligible: [], excluded: [] };
+  for (const pool of pools) {
+    const reason = exclusionOf(policy, pool);
+    if (reason === void 0) {
+      result.eligible.push(pool);
+    } else {
+      result.excluded.push({ pool: pool.pool, reason });
+    }
+  }
+  return result;
+}
+
+// src/core/decide.ts
+var DAY_MS = 864e5;
+var YIELD_WINDOW_DAYS = 30;
+function insufficient(reason, missing, flip, gainPp = null) {
+  return { outcome: "INSUFFICIENT_DATA", reason, weights: [], gainPp, flip, missing };
+}
+function missingFields(policy) {
+  const missing = [];
+  if (policy.universe.assets === void 0) {
+    missing.push("mandate.universe.assets");
+  }
+  if (policy.universe.chains === void 0) {
+    missing.push("mandate.universe.chains");
+  }
+  if (policy.rebalance.minGainPp === void 0) {
+    missing.push("mandate.rebalance.minGainPp");
+  }
+  if (policy.rebalance.minDaysBetweenMoves === void 0) {
+    missing.push("mandate.rebalance.minDaysBetweenMoves");
+  }
+  if (policy.rebalance.breachForcesMove === void 0) {
+    missing.push("mandate.rebalance.breachForcesMove");
+  }
+  return missing.sort();
+}
+function yieldOf(weights2, byId) {
+  return weights2.reduce((sum, w) => sum + w.pct * (byId.get(w.pool)?.apyPct ?? 0) / 100, 0);
+}
+function sameWeights(a, b) {
+  const asSet = (ws) => new Set(ws.filter((w) => w.pct > 0).map((w) => `${w.pool}\0${Math.round(w.pct * 100)}`));
+  const left = asSet(a);
+  const right = asSet(b);
+  return left.size === right.size && [...left].every((entry) => right.has(entry));
+}
+function decide(policy, portfolio, pools, now) {
+  const missing = missingFields(policy);
+  const { minGainPp, minDaysBetweenMoves, breachForcesMove } = policy.rebalance;
+  if (missing.length > 0 || minGainPp === void 0 || minDaysBetweenMoves === void 0 || breachForcesMove === void 0) {
+    return insufficient(
+      "MISSING_FIELD",
+      missing,
+      `a mandate with ${missing.join(", ")} would let the engine decide`
+    );
+  }
+  const windowDays = policy.rebalance.yieldWindowDays ?? YIELD_WINDOW_DAYS;
+  if (windowDays !== YIELD_WINDOW_DAYS) {
+    return insufficient(
+      "YIELD_WINDOW_UNAVAILABLE",
+      [`snapshot.pools[].apy${windowDays}d`],
+      "a 30-day yield window would let the engine decide"
+    );
+  }
+  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
+  const held = portfolio.holdings.filter((w) => w.pct > 0);
+  const unknownHeld = held.filter((w) => byId.get(w.pool)?.apyPct === void 0);
+  if (unknownHeld.length > 0) {
+    return insufficient(
+      "MISSING_POOL_DATA",
+      unknownHeld.map((w) => `snapshot.pools.${w.pool}`),
+      "data for every held pool would let the engine decide"
+    );
+  }
+  const target = allocate(policy, eligiblePools(policy, pools).eligible);
+  if (!target.ok) {
+    return insufficient(
+      "NOT_ENOUGH_POOLS",
+      [],
+      "more pools that pass the filters, or wider caps, would let 100% be placed"
+    );
+  }
+  const gainPp = round4(yieldOf(target.weights, byId) - yieldOf(portfolio.holdings, byId));
+  const hold = (reason, flip) => ({
+    outcome: "HOLD",
+    reason,
+    weights: held.map((w) => ({ pool: w.pool, pct: w.pct })),
+    gainPp,
+    flip,
+    missing: []
+  });
+  const historyUnknown = portfolio.lastRebalanceAt === void 0;
+  const unknownHistory = () => insufficient(
+    "UNKNOWN_REBALANCE_HISTORY",
+    ["snapshot.portfolio.lastRebalanceAt"],
+    "a known last rebalance date would let the engine decide",
+    gainPp
+  );
+  const unforced = () => {
+    if (sameWeights(target.weights, held)) {
+      return hold(
+        "AT_TARGET",
+        "a pool with a higher 30-day yield within the caps would give REBALANCE"
+      );
+    }
+    if (gainPp < minGainPp) {
+      return hold(
+        "GAIN_BELOW_MINIMUM",
+        `a gain of at least ${String(minGainPp)} points would give REBALANCE`
+      );
+    }
+    const last = portfolio.lastRebalanceAt;
+    if (typeof last === "string") {
+      const lastMs = new Date(last).getTime();
+      const waitMs = minDaysBetweenMoves * DAY_MS;
+      if (new Date(now).getTime() - lastMs < waitMs) {
+        return hold(
+          "TOO_SOON",
+          `from ${new Date(lastMs + waitMs).toISOString()} the same data would give REBALANCE`
+        );
+      }
+    }
+    if (historyUnknown) {
+      return unknownHistory();
+    }
+    return {
+      outcome: "REBALANCE",
+      reason: "GAIN_ABOVE_MINIMUM",
+      weights: target.weights,
+      gainPp,
+      flip: `a gain below ${String(minGainPp)} points would give HOLD`,
+      missing: []
+    };
+  };
+  const knownBreach = checkHoldings(policy, portfolio.holdings, pools).rules.some(
+    (rule) => rule.result === "fail" && rule.actual !== null
+  );
+  if (breachForcesMove && knownBreach) {
+    if (historyUnknown) {
+      return unknownHistory();
+    }
+    return {
+      outcome: "REBALANCE",
+      reason: "LIMIT_BREACH",
+      weights: target.weights,
+      gainPp,
+      flip: `holding within every limit would give ${unforced().outcome}`,
+      missing: []
+    };
+  }
+  return unforced();
+}
+
+// src/use-cases/decide-rebalance.ts
+function runDecide(request, deps) {
+  const checked = checkInput("decide", decideInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  if (!Number.isFinite(Date.parse(checked.input.now))) {
+    return makeError("INVALID_INPUT", {
+      message: `decide got --now ${checked.input.now}, which is not a real time.`,
+      missing: ["--now"],
+      next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
+    });
+  }
+  const read = readDecisionFiles(
+    "decide",
+    { mandate: checked.input.mandate, snapshot: checked.input.snapshot },
+    deps.reader
+  );
+  if (!read.ok) {
+    return read.error;
+  }
+  const { policy, portfolio, pools } = read.files;
+  const decision = decide(policy, portfolio, pools, checked.input.now);
+  return checkOutput("decide", decideOutput, {
+    schema: "decide.output.v1",
+    ok: true,
+    outcome: decision.outcome,
+    reason: decision.reason,
+    weights: decision.weights,
+    gainPp: decision.gainPp,
+    flip: decision.flip,
+    missing: decision.missing
+  });
+}
+
 // src/use-cases/doctor.ts
 var WORKSPACE_FILES = workspace_files_default;
 function runDoctor(request, deps) {
@@ -4530,9 +7406,927 @@ function runDoctor(request, deps) {
   return checkOutput("doctor", doctorOutput, answer);
 }
 
+// src/core/report-render.ts
+var HEADER_NAME = "header";
+var OUTSIDE_NAME = "outside the sections";
+function reasonOf(analysis, belongs) {
+  const rules = analysis.findings.flatMap((f) => f.owner && belongs(f.owner) ? [f.rule] : []);
+  return [...new Set(rules)].join(", ");
+}
+function headerFallback(spec, expectedDate) {
+  const { fallback } = spec.header;
+  return expectedDate === void 0 ? (fallback.split("{date}")[0] ?? "").replace(/[\s\p{P}\p{S}]+$/u, "") : fallback.replace("{date}", expectedDate);
+}
+function renderReport(spec, analysis) {
+  const fallbacks = [];
+  const headerReason = reasonOf(analysis, (o) => o.type === "header");
+  if (headerReason) {
+    fallbacks.push({ section: HEADER_NAME, reason: headerReason });
+  }
+  const header = headerReason ? headerFallback(spec, analysis.expectedDate) : analysis.lines[analysis.headerLine - 1] ?? "";
+  const blocks = spec.sections.map((section) => {
+    const reason = reasonOf(analysis, (o) => o.type === "section" && o.name === section.name);
+    const part = analysis.parts.find((p) => p.kind === "section" && p.name === section.name);
+    if (reason || !part) {
+      fallbacks.push({ section: section.name, reason });
+      return { name: section.name, lines: [section.fallback], replaced: true };
+    }
+    return {
+      name: section.name,
+      lines: part.lines.map((line) => analysis.lines[line - 1] ?? ""),
+      replaced: false
+    };
+  });
+  const outsideReason = reasonOf(analysis, (o) => o.type === "outside");
+  if (outsideReason) {
+    fallbacks.push({ section: OUTSIDE_NAME, reason: outsideReason });
+  }
+  const lengthReason = shortenToFit(spec, blocks);
+  fallbacks.push(...lengthReason.map((name) => ({ section: name, reason: "length" })));
+  const text = [header, ...blocks.flatMap((block) => block.lines)].join("\n");
+  return { text: `${text}
+`, fallbacks };
+}
+function shortenToFit(spec, blocks) {
+  const shortened = [];
+  const total = () => 1 + blocks.reduce((sum, block) => sum + block.lines.length, 0);
+  for (const section of [...spec.sections].reverse()) {
+    if (total() <= spec.maxLines) {
+      break;
+    }
+    const block = blocks.find((b) => b.name === section.name);
+    if (block && !block.replaced && block.lines.length > 1) {
+      block.lines = [section.fallback];
+      block.replaced = true;
+      shortened.push(section.name);
+    }
+  }
+  return shortened;
+}
+
+// src/use-cases/render-report.ts
+function runReportRender(request, deps) {
+  const checked = checkInput("report render", reportRenderInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { draft, spec: specName2, facts, out } = checked.input;
+  const spec = findReportSpec(specName2);
+  if (!spec) {
+    return unknownSpecError("report render", specName2);
+  }
+  const draftFile = readTextFile(deps.reader, draft, "--draft", {
+    label: "report render",
+    next: "save the draft in a file and pass --draft <file>"
+  });
+  if (!draftFile.ok) {
+    return draftFile.error;
+  }
+  const factsFile = readContractFile(deps.reader, facts, "--facts", factsOutput, {
+    label: "report render",
+    contractName: "facts.output.v1",
+    next: "run brava-treasury facts --snapshot <file> --out <file> and pass it as --facts"
+  });
+  if (!factsFile.ok) {
+    return factsFile.error;
+  }
+  const analysis = analyzeDraft(spec, draftFile.text, factsFile.value.facts);
+  const { text, fallbacks } = renderReport(spec, analysis);
+  const answer = checkOutput("report render", reportRenderOutput, {
+    schema: "report-render.output.v1",
+    ok: true,
+    text,
+    fallbacks
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  return writeOut(deps.writer, out, text, "report render") ?? answer;
+}
+
+// src/core/mandate-interview.ts
+var MAX_QUESTIONS = 3;
+function answeredDependency(field, state) {
+  if (field.dependsOn === null) {
+    return void 0;
+  }
+  const dependency = catalogField(field.dependsOn);
+  const given = state.fields[field.dependsOn];
+  if (dependency === void 0 || given?.state !== "answered") {
+    return void 0;
+  }
+  if (given.value === void 0 || fieldRule(dependency, given.value) !== void 0) {
+    return void 0;
+  }
+  return Array.isArray(given.value) ? given.value : void 0;
+}
+function answeredVerdict(field, given, allowed) {
+  const broken = given.value === void 0 ? { message: "the answer has no value yet." } : fieldRule(field, given.value, allowed);
+  if (broken === void 0) {
+    return { kind: "done" };
+  }
+  return {
+    kind: "ask",
+    tier: 0,
+    question: `${field.question} The answer so far does not fit: ${broken.message}`
+  };
+}
+function verdictOf(field, state) {
+  let allowed = [];
+  if (field.type === "capMap") {
+    const dependency = answeredDependency(field, state);
+    if (dependency === void 0) {
+      return { kind: "waiting" };
+    }
+    if (dependency.length < 2) {
+      return { kind: "notApplicable" };
+    }
+    allowed = dependency.filter((item) => typeof item === "string");
+  }
+  const given = state.fields[field.id] ?? { state: "empty" };
+  if (given.state === "answered") {
+    return answeredVerdict(field, given, allowed);
+  }
+  if (given.state === "vague") {
+    const question = given.words === void 0 ? field.question : `${field.question} You said: "${given.words}".`;
+    return { kind: "ask", tier: 1, question };
+  }
+  if (given.state === "skipped" && !field.required) {
+    return { kind: "done" };
+  }
+  return { kind: "ask", tier: field.required ? 2 : 3, question: field.question };
+}
+function interviewProgress(state) {
+  const asked = [];
+  const waiting = [];
+  for (const field of CATALOG_FIELDS) {
+    const verdict2 = verdictOf(field, state);
+    if (verdict2.kind === "waiting") {
+      waiting.push(field.id);
+    }
+    if (verdict2.kind === "ask") {
+      asked.push({
+        field: field.id,
+        question: verdict2.question,
+        explanation: field.explanation,
+        tier: verdict2.tier
+      });
+    }
+  }
+  const ordered = asked.map((item, index) => ({ item, index })).sort((a, b) => a.item.tier - b.item.tier || a.index - b.index).map(({ item }) => ({
+    field: item.field,
+    question: item.question,
+    explanation: item.explanation
+  }));
+  return { asked: ordered, waiting };
+}
+function nextInterviewQuestions(state) {
+  const { asked, waiting } = interviewProgress(state);
+  return {
+    done: asked.length === 0 && waiting.length === 0,
+    questions: asked.slice(0, MAX_QUESTIONS)
+  };
+}
+function fieldsFromInterview(state) {
+  const fields = {};
+  for (const field of CATALOG_FIELDS) {
+    const given = state.fields[field.id];
+    const notApplicable = verdictOf(field, state).kind === "notApplicable";
+    const value = !notApplicable && given?.state === "answered" ? given.value : void 0;
+    fields[field.id] = value === void 0 || value === null ? emptyValue(field) : value;
+  }
+  return fields;
+}
+
+// src/use-cases/next-interview-step.ts
+function runNextInterviewStep(request, deps) {
+  const checked = checkInput("mandate next", mandateNextInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const path2 = checked.input.state;
+  const read = readContractFile2(deps.mandates, path2, mandateInterviewV1, "mandate-interview.v1");
+  if (!read.ok) {
+    return read.error;
+  }
+  const unknown = unknownFieldsError(
+    rawKeys(read.raw.fields),
+    path2,
+    `remove or rename them in ${path2}; the fields are in data/mandate-catalog.json`
+  );
+  if (unknown !== void 0) {
+    return unknown;
+  }
+  const step = nextInterviewQuestions(read.value);
+  return checkOutput("mandate next", mandateNextOutput, {
+    schema: "mandate-next.output.v1",
+    ok: true,
+    ...step
+  });
+}
+
+// src/core/mandate-render.ts
+function optionLabel(field, value) {
+  return field?.options?.find((option) => option.value === value)?.label ?? value;
+}
+function usd(value) {
+  return `$${String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
+}
+function capMapText(field, caps, fields) {
+  const dependency = field.dependsOn === null ? void 0 : catalogField(field.dependsOn);
+  const order = field.dependsOn === null ? [] : fields[field.dependsOn];
+  const parts = order.filter((key) => Object.hasOwn(caps, key)).map((key) => `${optionLabel(dependency, key)} ${String(caps[key])}%`);
+  return parts.length === 0 ? "no limit" : parts.join(", ");
+}
+var listOrNone = (items, sep) => items.length === 0 ? "none" : items.join(sep);
+function valueText(field, value, fields) {
+  switch (field.type) {
+    case "assetList":
+    case "textList":
+    case "noteList":
+      return listOrNone(value, ", ");
+    case "chainList":
+      return listOrNone(
+        value.map((item) => optionLabel(field, item)),
+        ", "
+      );
+    case "curatorList":
+      return listOrNone(
+        value.map(
+          (curator) => `${curator.name} (${curator.address ?? "no address given: recorded, not checked"})`
+        ),
+        "; "
+      );
+    case "usd":
+      return usd(value);
+    case "pct":
+      return `${String(value)}%`;
+    case "capMap":
+      return capMapText(field, value, fields);
+    case "pp":
+      return `${String(value)} percentage points`;
+    case "window":
+      return optionLabel(field, value);
+    case "days":
+      return String(value);
+    case "boolean":
+      return value === true ? "yes" : "no";
+  }
+}
+function labelOf(field) {
+  return field.checked === "recorded" ? `${field.label} (recorded, not checked)` : field.label;
+}
+function notesLines(field, notes) {
+  if (notes.length === 0) {
+    return [`${labelOf(field)}: none.`];
+  }
+  return [`${labelOf(field)}:`, ...notes.map((note) => `- ${note}`)];
+}
+function renderMandate(doc) {
+  const confirmed = doc.confirmedBy === null ? "Not confirmed yet." : `Confirmed by ${doc.confirmedBy} on ${doc.confirmedAt ?? ""}.`;
+  const lines = [
+    `Mandate for ${doc.client}, version ${String(doc.version)} (${doc.status}).`,
+    confirmed,
+    `Reason: ${doc.reason}`,
+    `Hash: ${doc.hash}`,
+    ""
+  ];
+  for (const field of CATALOG_FIELDS) {
+    const value = doc.fields[field.id];
+    if (field.type === "noteList") {
+      lines.push(...notesLines(field, value ?? []));
+    } else {
+      lines.push(`${labelOf(field)}: ${valueText(field, value ?? emptyValue(field), doc.fields)}.`);
+    }
+  }
+  return lines.join("\n");
+}
+
+// src/use-cases/render-mandate.ts
+function runRenderMandate(request, deps) {
+  const checked = checkInput("mandate render", mandateRenderInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const path2 = checked.input.mandate;
+  const read = readContractFile2(deps.mandates, path2, anyObject, "mandate.v1");
+  if (!read.ok) {
+    return read.error;
+  }
+  const doc = read.raw;
+  const problems = mandateProblems(doc);
+  if (problems.length > 0) {
+    const fields = [...new Set(problems.map((problem) => problem.field))];
+    return invalidInput(
+      `${path2} has problems in: ${fields.join(", ")}.`,
+      fields,
+      `run brava-treasury mandate check --mandate ${path2} and fix the problems`
+    );
+  }
+  return checkOutput("mandate render", mandateRenderOutput, {
+    schema: "mandate-render.output.v1",
+    ok: true,
+    text: renderMandate(doc)
+  });
+}
+
+// src/core/mandate-version.ts
+function mandateFileText(doc) {
+  return `${JSON.stringify(doc, null, 2)}
+`;
+}
+function fieldsFromSet(base, changes) {
+  const fields = {};
+  for (const field of CATALOG_FIELDS) {
+    const value = Object.hasOwn(changes, field.id) ? changes[field.id] : base[field.id];
+    if (value !== void 0 && value !== null) {
+      fields[field.id] = value;
+    } else if (!field.required) {
+      fields[field.id] = emptyValue(field);
+    }
+  }
+  return fields;
+}
+function documentOf(args) {
+  const confirmed = args.confirmation;
+  return {
+    schema: "mandate.v1",
+    client: args.content.client,
+    version: args.version,
+    status: confirmed === void 0 ? "draft" : "active",
+    reason: args.reason,
+    basedOn: args.basedOn,
+    confirmedBy: confirmed?.by ?? null,
+    confirmedAt: confirmed === void 0 ? null : args.now,
+    confirmationWords: confirmed?.words ?? null,
+    hash: args.hash,
+    fields: args.content.fields
+  };
+}
+function planVersion(args) {
+  const hash = mandateHash(args.content.client, args.content.fields);
+  if (args.active !== void 0 && args.active.hash === hash) {
+    return void 0;
+  }
+  const activeVersion = args.active?.version ?? 0;
+  const newest = args.newest;
+  const reusesDraft = newest !== void 0 && newest.version > activeVersion && newest.doc?.status === "draft" && newest.doc.hash === hash;
+  const version = reusesDraft ? newest.version : Math.max(newest?.version ?? 0, activeVersion) + 1;
+  if (reusesDraft && args.confirmation === void 0) {
+    return { version, status: "draft", hash, writes: [] };
+  }
+  const doc = documentOf({ ...args, version, hash });
+  const text = mandateFileText(doc);
+  if (args.confirmation === void 0) {
+    return { version, status: "draft", hash, writes: [{ target: "version", version, text }] };
+  }
+  const writes = [
+    { target: "version", version, text },
+    { target: "active", text }
+  ];
+  const active = args.active;
+  if (active !== void 0) {
+    const kept = args.activeKept;
+    const keptIsActive = kept !== void 0 && kept.version === active.version && kept.hash === active.hash;
+    const previous = keptIsActive ? kept : active;
+    writes.push({
+      target: "version",
+      version: active.version,
+      text: mandateFileText({ ...previous, status: "superseded" })
+    });
+  }
+  return { version, status: "active", hash, writes };
+}
+
+// src/use-cases/set-mandate-version.ts
+var KINDS = ["set", "restore", "interview"];
+var failed = (error) => ({ ok: false, error });
+function hashMatches(raw, doc) {
+  const fields = isPlainObject(raw) && isPlainObject(raw.fields) ? raw.fields : doc.fields;
+  return mandateHash(doc.client, fields) === doc.hash;
+}
+function readKept(store, mandatePath, version) {
+  const text = store.readVersion(mandatePath, version);
+  if (text === void 0) {
+    return void 0;
+  }
+  try {
+    const raw = JSON.parse(text);
+    const parsed = mandateV1.safeParse(raw);
+    if (!parsed.success || parsed.data.version !== version || !hashMatches(raw, parsed.data)) {
+      return { trusted: false };
+    }
+    const rawFields = isPlainObject(raw) && isPlainObject(raw.fields) ? raw.fields : {};
+    return { trusted: true, doc: parsed.data, fieldIds: Object.keys(rawFields) };
+  } catch {
+    return { trusted: false };
+  }
+}
+function hashMismatch(file, missing) {
+  return invalidInput(
+    `${file} is not a valid copy of its version or does not match its own hash (a hand edit), so it cannot be trusted.`,
+    [missing],
+    `run brava-treasury mandate check --mandate ${file}`
+  );
+}
+var clientNotAllowed = (why) => failed(invalidInput(why, ["client"], "remove client from the changes file"));
+function buildFromSet(changes, active) {
+  const set = changes.set ?? {};
+  if (active !== void 0) {
+    if (changes.client !== void 0) {
+      return clientNotAllowed("The client of an existing mandate cannot be changed by a set.");
+    }
+    return {
+      ok: true,
+      content: { client: active.client, fields: fieldsFromSet(active.fields, set) },
+      basedOn: active.version
+    };
+  }
+  if (changes.client === void 0) {
+    return failed(
+      makeError("MISSING_INPUT", {
+        message: "There is no mandate yet, so the first version needs the client.",
+        missing: ["client"],
+        next: 'add "client" to the changes file'
+      })
+    );
+  }
+  return {
+    ok: true,
+    content: { client: changes.client, fields: fieldsFromSet({}, set) },
+    basedOn: null
+  };
+}
+function buildFromRestore(changes, active, store, mandatePath) {
+  const version = changes.restore ?? 0;
+  if (active === void 0) {
+    return failed(
+      invalidInput(
+        `There is no mandate at ${mandatePath} to restore a version into.`,
+        ["restore"],
+        "make the first version with an interview or a set"
+      )
+    );
+  }
+  if (changes.client !== void 0) {
+    return clientNotAllowed("A restore keeps the client of the restored version.");
+  }
+  const kept = readKept(store, mandatePath, version);
+  if (kept === void 0) {
+    const versions = store.listVersions(mandatePath).join(", ") || "none";
+    return failed(
+      invalidInput(
+        `Version ${String(version)} is not kept (kept: ${versions}).`,
+        ["restore"],
+        "restore one of the kept versions"
+      )
+    );
+  }
+  if (!kept.trusted) {
+    return failed(hashMismatch(mandateVersionPath(mandatePath, version), "restore"));
+  }
+  if (unknownFieldIds(kept.fieldIds).length > 0) {
+    return failed(
+      invalidInput(
+        `Version ${String(version)} has fields that are not in the mandate catalog: ${unknownFieldIds(kept.fieldIds).join(", ")}.`,
+        ["restore"],
+        "restore a version that mandate check accepts"
+      )
+    );
+  }
+  if (kept.doc.client !== active.client) {
+    return failed(
+      invalidInput(
+        `Version ${String(version)} belongs to ${kept.doc.client}, not to ${active.client}.`,
+        ["restore"],
+        "keep each client\u2019s mandate in its own folder; restore one of this client\u2019s versions"
+      )
+    );
+  }
+  const { client, fields } = kept.doc;
+  return { ok: true, content: { client, fields }, basedOn: version };
+}
+function buildFromInterview(changes, active, store, mandatePath) {
+  const path2 = changes.interview ?? "";
+  if (active !== void 0) {
+    return failed(
+      invalidInput(
+        `${mandatePath} already exists; an interview only makes the first version.`,
+        ["interview"],
+        "change the mandate with set or restore"
+      )
+    );
+  }
+  const read = readContractFile2(
+    store,
+    path2,
+    mandateInterviewV1,
+    "mandate-interview.v1",
+    "interview"
+  );
+  if (!read.ok) {
+    return failed(read.error);
+  }
+  const state = read.value;
+  const unknown = unknownFieldsError(
+    rawKeys(read.raw.fields),
+    path2,
+    `fix ${path2}`,
+    ["interview"]
+  );
+  if (unknown !== void 0) {
+    return failed(unknown);
+  }
+  const { asked, waiting } = interviewProgress(state);
+  const open = [...asked.map((question) => question.field), ...waiting];
+  if (open.length > 0) {
+    return failed(
+      invalidInput(
+        `The interview is not finished; still open: ${open.join(", ")}.`,
+        open,
+        `run brava-treasury mandate next --state ${path2} and ask the client`
+      )
+    );
+  }
+  if (changes.client !== void 0) {
+    return clientNotAllowed("The first version takes the client of the interview.");
+  }
+  return {
+    ok: true,
+    content: { client: state.client, fields: fieldsFromInterview(state) },
+    basedOn: null
+  };
+}
+function buildContent(kind, changes, active, store, mandatePath) {
+  if (kind === "set") {
+    return buildFromSet(changes, active);
+  }
+  if (kind === "restore") {
+    return buildFromRestore(changes, active, store, mandatePath);
+  }
+  return buildFromInterview(changes, active, store, mandatePath);
+}
+function kindOf(changes) {
+  const given = KINDS.filter((kind) => changes[kind] !== void 0);
+  const [only] = given;
+  if (given.length === 1 && only !== void 0) {
+    return { ok: true, kind: only };
+  }
+  return {
+    ok: false,
+    error: invalidInput(
+      given.length === 0 ? "The changes file has none of set, restore and interview." : `The changes file has more than one of set, restore and interview: ${given.join(", ")}.`,
+      given.length === 0 ? [...KINDS] : given,
+      "give exactly one of set, restore and interview"
+    )
+  };
+}
+function readActive(store, mandatePath) {
+  if (store.readText(mandatePath) === void 0) {
+    return { ok: true, active: void 0 };
+  }
+  const read = readContractFile2(store, mandatePath, mandateV1, "mandate.v1");
+  if (!read.ok) {
+    return read;
+  }
+  if (!hashMatches(read.raw, read.value)) {
+    return { ok: false, error: hashMismatch(mandatePath, mandatePath) };
+  }
+  if (read.value.status !== "active") {
+    return {
+      ok: false,
+      error: invalidInput(
+        `${mandatePath} is a ${read.value.status} version, not the active mandate.`,
+        [mandatePath],
+        "put the active version back at this path (a draft becomes active only through mandate set with a confirmation)"
+      )
+    };
+  }
+  return { ok: true, active: read.value };
+}
+function runSetMandateVersion(request, deps) {
+  const checked = checkInput("mandate set", mandateSetInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { mandate: mandatePath, changes: changesPath, now } = checked.input;
+  const store = deps.mandates;
+  const out = checked.input.out;
+  if (out !== void 0 && /(^|[\\/])mandate-versions[\\/]/.test(out)) {
+    return invalidInput(
+      `--out ${out} points into the mandate history, which only mandate set writes.`,
+      ["--out"],
+      "pass --out a path outside the mandate-versions folder, or leave it out"
+    );
+  }
+  const read = readContractFile2(store, changesPath, mandateChangesV1, "mandate-changes.v1");
+  if (!read.ok) {
+    return read.error;
+  }
+  const changes = read.value;
+  const kind = kindOf(changes);
+  if (!kind.ok) {
+    return kind.error;
+  }
+  const unknown = unknownFieldsError(
+    rawKeys(read.raw.set),
+    `The set in ${changesPath}`,
+    "use the field ids of data/mandate-catalog.json"
+  );
+  if (unknown !== void 0) {
+    return unknown;
+  }
+  const current = readActive(store, mandatePath);
+  if (!current.ok) {
+    return current.error;
+  }
+  const active = current.active;
+  const built = buildContent(kind.kind, changes, active, store, mandatePath);
+  if (!built.ok) {
+    return built.error;
+  }
+  const problems = fieldProblems(built.content.fields);
+  if (problems.length > 0) {
+    const fields = problems.map((problem) => problem.field);
+    return invalidInput(
+      `The new mandate would have problems: ${problems.map((p) => p.message).join(" ")}`,
+      fields,
+      `fix ${fields.join(", ")} in the changes`
+    );
+  }
+  const activeKept = active === void 0 ? void 0 : readKept(store, mandatePath, active.version);
+  if (active !== void 0 && changes.confirmation !== void 0 && activeKept?.trusted === false) {
+    const keptPath = mandateVersionPath(mandatePath, active.version);
+    return hashMismatch(keptPath, keptPath);
+  }
+  if (active !== void 0 && changes.confirmation !== void 0 && activeKept?.trusted === true && (activeKept.doc.hash !== active.hash || activeKept.doc.status === "draft")) {
+    const keptPath = mandateVersionPath(mandatePath, active.version);
+    return invalidInput(
+      `${keptPath} holds a different version ${String(active.version)} than ${mandatePath}; saving would overwrite it.`,
+      [keptPath],
+      `keep each client\u2019s mandate in its own folder, or copy the right version ${String(active.version)} over the other file`
+    );
+  }
+  const keptVersions = store.listVersions(mandatePath);
+  if (active === void 0) {
+    const otherClient = keptVersions.map((version) => readKept(store, mandatePath, version)).find((kept) => kept?.trusted === true && kept.doc.client !== built.content.client);
+    if (otherClient?.trusted === true) {
+      return invalidInput(
+        `The mandate history next to ${mandatePath} belongs to ${otherClient.doc.client}, not to ${built.content.client}.`,
+        ["client"],
+        "keep each client\u2019s mandate in its own folder"
+      );
+    }
+  }
+  const newestVersion = keptVersions.at(-1);
+  const newestKept = newestVersion === void 0 ? void 0 : readKept(store, mandatePath, newestVersion);
+  const plan = planVersion({
+    content: built.content,
+    reason: changes.reason,
+    basedOn: built.basedOn,
+    confirmation: changes.confirmation,
+    now,
+    active,
+    activeKept: activeKept?.trusted === true ? activeKept.doc : void 0,
+    newest: newestVersion === void 0 ? void 0 : {
+      version: newestVersion,
+      doc: newestKept?.trusted === true ? newestKept.doc : void 0
+    }
+  });
+  if (plan === void 0) {
+    return invalidInput(
+      "This change changes nothing: the active mandate already has this content.",
+      [kind.kind],
+      "nothing to save; render the active mandate to show it"
+    );
+  }
+  const answer = checkOutput("mandate set", mandateSetOutput, {
+    schema: "mandate-set.output.v1",
+    ok: true,
+    version: plan.version,
+    status: plan.status,
+    hash: plan.hash
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  const isNewNumber = plan.version > (newestVersion ?? 0);
+  if (isNewNumber && store.readVersion(mandatePath, plan.version) !== void 0) {
+    return invalidInput(
+      `Version ${String(plan.version)} was saved by another change while this one ran.`,
+      [mandateVersionPath(mandatePath, plan.version)],
+      "run mandate set again; only one change at a time"
+    );
+  }
+  const versionWrites = plan.writes.filter((write) => write.target === "version");
+  const activeWrites = plan.writes.filter((write) => write.target !== "version");
+  for (const write of versionWrites) {
+    if (write.target === "version") {
+      store.writeVersion(mandatePath, write.version, write.text);
+    }
+  }
+  for (const write of activeWrites) {
+    store.writeText(mandatePath, write.text);
+    if (out !== void 0 && out !== mandatePath) {
+      store.writeText(out, write.text);
+    }
+  }
+  return answer;
+}
+
+// data/team.json
+var team_default = {
+  ruleCount: 12,
+  rulesCheck: "e2ee1cdc",
+  roles: [
+    {
+      role: "lead",
+      name: "Brava \xB7 Treasury Lead"
+    },
+    {
+      role: "yield-analyst",
+      name: "Brava \xB7 Yield Analyst"
+    },
+    {
+      role: "policy-officer",
+      name: "Brava \xB7 Policy Officer"
+    },
+    {
+      role: "allocator",
+      name: "Brava \xB7 Allocator"
+    },
+    {
+      role: "diarist",
+      name: "Brava \xB7 Diarist"
+    }
+  ]
+};
+
+// src/core/team.ts
+function expectedEcho(name, ruleCount, rulesCheck) {
+  return `Ready: ${name}, rules 1-${ruleCount} received, check ${rulesCheck}`;
+}
+function repeatedRole(bots) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const bot of bots) {
+    if (seen.has(bot.role)) {
+      return bot.role;
+    }
+    seen.add(bot.role);
+  }
+  return null;
+}
+function teamStatusRows(team, roles, ruleCount, rulesCheck) {
+  return roles.map(({ role, name }) => {
+    const row = team.bots.find((bot) => bot.role === role);
+    const installed = row !== void 0 && row.name === name;
+    const ready = installed && row.reply.trim() === expectedEcho(name, ruleCount, rulesCheck);
+    return { role, installed, ready };
+  });
+}
+
+// src/use-cases/team-status.ts
+var TEAM = teamDataV1.parse(team_default);
+function runTeamStatus(request, deps) {
+  const checked = checkInput("team-status", teamStatusInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const teamPath = checked.input.team;
+  const read = deps.json.read(teamPath);
+  if (!read.ok && read.problem === "missing") {
+    return makeError("MISSING_INPUT", {
+      message: `No team file at ${teamPath}.`,
+      missing: ["--team"],
+      next: "follow treasury.md: the installer writes the team file, then run team status again"
+    });
+  }
+  if (!read.ok && read.problem === "unreadable") {
+    return makeError("INVALID_INPUT", {
+      message: `The team file at ${teamPath} exists but cannot be read.`,
+      missing: ["--team"],
+      next: "make the team file readable by this tool, then run team status again"
+    });
+  }
+  const parsed = read.ok ? teamFileV1.safeParse(read.value) : void 0;
+  if (!parsed || !parsed.success) {
+    return makeError("INVALID_INPUT", {
+      message: `${teamPath} is not a team.v1 file.`,
+      missing: ["--team"],
+      next: "write the team file again as treasury.md shows"
+    });
+  }
+  const twice = repeatedRole(parsed.data.bots);
+  if (twice !== null) {
+    return makeError("INVALID_INPUT", {
+      message: `${teamPath} lists the role ${twice} more than once.`,
+      missing: ["--team"],
+      next: "keep one row per role"
+    });
+  }
+  const bots = teamStatusRows(parsed.data, TEAM.roles, TEAM.ruleCount, TEAM.rulesCheck);
+  return checkOutput("team-status", teamStatusOutput, {
+    schema: "team-status.output.v1",
+    ok: true,
+    ready: bots.every((bot) => bot.ready),
+    bots
+  });
+}
+
+// src/core/verify.ts
+var UNNAMED_POOL = "weights.(unnamed pool)";
+function compareSavedChange(args) {
+  const onStrategy = changesOnStrategy(args.changes, args.strategyId);
+  if (onStrategy.length === 0) {
+    return { match: false, differences: [{ path: "change", expected: "saved", actual: null }] };
+  }
+  if (onStrategy.length > 1) {
+    return {
+      match: false,
+      differences: [{ path: "change", expected: 1, actual: onStrategy.length }]
+    };
+  }
+  const change = onStrategy[0];
+  const saved = change.weights ?? [];
+  const differences = [];
+  for (const { pool, pct } of args.weights) {
+    const actual = saved.find((w) => w.poolSlug === pool)?.weightPct ?? null;
+    const matches = actual === null ? pct === 0 : withinTolerance(actual, pct);
+    if (!matches) {
+      differences.push({ path: `weights.${pool}`, expected: pct, actual });
+    }
+  }
+  const decided = new Set(args.weights.map((w) => w.pool));
+  const extras = saved.filter(
+    (w, i) => w.poolSlug === null || !decided.has(w.poolSlug) || saved.findIndex((other) => other.poolSlug === w.poolSlug) !== i
+  );
+  for (const extra of extras) {
+    differences.push({
+      path: extra.poolSlug === null ? UNNAMED_POOL : `weights.${extra.poolSlug}`,
+      expected: null,
+      actual: extra.weightPct
+    });
+  }
+  if (change.movementCount > 0) {
+    differences.push({ path: "movements", expected: 0, actual: change.movementCount });
+  }
+  const cancels = change.withdrawalCancelCount ?? 0;
+  if (cancels > 0) {
+    differences.push({ path: "withdrawalCancels", expected: 0, actual: cancels });
+  }
+  return { match: differences.length === 0, differences };
+}
+
+// src/use-cases/verify-saved-change.ts
+function runVerifyChange(request, deps) {
+  const checked = checkInput("verify-change", verifyChangeInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { decision: decisionPath, readBack, workspace, strategy } = checked.input;
+  const decision = readDecision(deps.json, decisionPath);
+  if (!decision.ok) {
+    return decision.error;
+  }
+  const weights2 = saveableWeights(decision.decision);
+  if (!weights2.ok) {
+    return weights2.error;
+  }
+  const changes = readChanges(deps.changes, readBack, workspace, "--read-back");
+  if (!changes.ok) {
+    return changes.error;
+  }
+  const compared = compareSavedChange({
+    weights: weights2.weights,
+    strategyId: strategy,
+    changes: changes.changes
+  });
+  return checkOutput("verify-change", verifyChangeOutput, {
+    schema: "verify-change.output.v1",
+    ok: true,
+    match: compared.match,
+    differences: compared.differences
+  });
+}
+
 // src/use-cases/index.ts
 var USE_CASES = {
-  doctor: runDoctor
+  doctor: runDoctor,
+  snapshot: runSnapshot,
+  facts: runFacts,
+  "report-check": runReportCheck,
+  "report-render": runReportRender,
+  "mandate-check": runCheckMandate,
+  "mandate-next": runNextInterviewStep,
+  "mandate-render": runRenderMandate,
+  "mandate-set": runSetMandateVersion,
+  comply: runComply,
+  decide: runDecide,
+  "policy-check": runPolicyCheck,
+  "journal-append": runAppendJournal,
+  "team-status": runTeamStatus,
+  "to-weights": runToWeights,
+  "verify-change": runVerifyChange
 };
 
 // src/use-cases/not-implemented.ts
@@ -4547,7 +8341,7 @@ function runNotImplemented(command, request) {
     errorV1,
     makeError("NOT_IMPLEMENTED", {
       message: `${label} is not built yet.`,
-      next: "this command is not built yet; only doctor works in this version"
+      next: `this command is not built yet; these work in this version: ${Object.keys(USE_CASES).join(", ")}`
     })
   );
 }
@@ -4635,7 +8429,16 @@ function run(argv, deps) {
 // src/adapters/cli/main.ts
 function main() {
   try {
-    const result = run(process.argv.slice(2), { runtime: nodeRuntime(), files: diskFileProbe });
+    const result = run(process.argv.slice(2), {
+      runtime: nodeRuntime(),
+      files: diskFileProbe,
+      json: diskJsonFiles,
+      changes: fileChangeReader(diskJsonFiles),
+      journal: diskJournalWriter,
+      mandates: diskMandateStore,
+      reader: diskFileReader,
+      writer: diskFileWriter
+    });
     process.stdout.write(result.stdout);
     process.exitCode = result.exitCode;
   } catch (error) {
