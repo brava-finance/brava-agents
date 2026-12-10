@@ -132,8 +132,8 @@ I just connected Brava to you. What can you do for me with it, and what can you 
 | Field | Value |
 | --- | --- |
 | MCP server URL | `https://mcp.brava.finance` |
-| Website | <https://brava.finance> |
-| App | <https://app.brava.finance> |
+| Website | `https://brava.finance/?utm_source=<source>&utm_medium=mcp-listing` |
+| App | `https://app.brava.finance/?utm_source=<source>&utm_medium=mcp-listing` |
 | Setup guide | <https://github.com/brava-finance/brava-agents#readme> |
 | Support | <support@brava.finance>, <https://brava.finance/contact> |
 | Privacy policy | <https://brava.finance/legal/privacy-policy> |
