@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.1.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:828bae85f327a8dfdd2f192e01eb3eee1bdd209510050ba9ce8f0874aa00c43a
+// brava-treasury 0.1.1. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:76b1e1edd621b7da2075edbc2ee5140f52560e7681a0a1a5959431ea25913866
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4620,7 +4620,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5659,7 +5659,7 @@ function runSnapshot(request, deps) {
   }
   const dir = checked.input.in;
   const unreadable = [];
-  const texts2 = SAVED.map((file) => {
+  const texts = SAVED.map((file) => {
     const path2 = pathInFolder(dir, file.name);
     try {
       return deps.reader.readText(path2);
@@ -5672,7 +5672,7 @@ function runSnapshot(request, deps) {
   if (failedRead) {
     return failedRead;
   }
-  const missing = SAVED.filter((_, i) => texts2[i] === void 0);
+  const missing = SAVED.filter((_, i) => texts[i] === void 0);
   if (missing.length > 0) {
     return missingError(dir, missing);
   }
@@ -5681,7 +5681,7 @@ function runSnapshot(request, deps) {
     const path2 = pathInFolder(dir, file.name);
     let json;
     try {
-      json = JSON.parse(texts2[i] ?? "");
+      json = JSON.parse(texts[i] ?? "");
     } catch {
       return unreadableError(path2, file, "not JSON");
     }
@@ -6005,6 +6005,8 @@ var isString = (value) => typeof value === "string";
 var isWhole = (value) => Number.isFinite(value) && Number.isInteger(value) && value >= 0;
 var isShare = (value) => Number.isFinite(value) && value > 0 && value <= 100;
 var isPoints = (value) => Number.isFinite(value) && value >= 0;
+var MAX_DAYS = 36500;
+var isDays = (value) => isWhole(value) && value <= MAX_DAYS;
 function isCuratorShape(item) {
   if (!isPlainObject(item)) {
     return false;
@@ -6084,11 +6086,11 @@ function capMapRule(field, caps, allowed) {
   };
 }
 function numberRule(field, value) {
-  const fits = field.type === "pct" ? isShare(value) : field.type === "pp" ? isPoints(value) : isWhole(value);
+  const fits = field.type === "pct" ? isShare(value) : field.type === "pp" ? isPoints(value) : field.type === "days" ? isDays(value) : isWhole(value);
   if (fits) {
     return void 0;
   }
-  const need = field.type === "pct" ? "more than 0 and at most 100" : field.type === "pp" ? "a finite number, 0 or more" : "a whole number, 0 or more";
+  const need = field.type === "pct" ? "more than 0 and at most 100" : field.type === "pp" ? "a finite number, 0 or more" : field.type === "days" ? `a whole number from 0 to ${String(MAX_DAYS)} (100 years)` : "a whole number, 0 or more";
   return {
     code: "OUT_OF_RANGE",
     message: `${field.label} must be ${need}; got ${String(value)}.`
@@ -6346,14 +6348,21 @@ function includesNoCase(list, value) {
   const wanted = value.toLowerCase();
   return list.some((entry) => entry.toLowerCase() === wanted);
 }
+function protocolFamily(name) {
+  return name.trim().toLowerCase().split(/[\s_-]+/)[0] ?? "";
+}
+function protocolBanned(banned, slug) {
+  const family = protocolFamily(slug);
+  return family !== "" && banned.some((name) => protocolFamily(name) === family);
+}
 function capOf(policy, dimension, key) {
-  const cap2 = policy.caps[dimension];
-  if (!cap2) {
+  const cap = policy.caps[dimension];
+  if (!cap) {
     return void 0;
   }
   const same = dimension === "pool" ? (name) => name === key : (name) => name.toLowerCase() === key.toLowerCase();
-  const per = Object.entries(cap2.per ?? {}).find(([name]) => same(name));
-  return per ? per[1] : cap2.any;
+  const per = Object.entries(cap.per ?? {}).find(([name]) => same(name));
+  return per ? per[1] : cap.any;
 }
 function keyOf(pool, dimension) {
   return dimension === "pool" ? pool.pool : pool[dimension];
@@ -6403,7 +6412,7 @@ function universeRules(policy, pool, unknownAs) {
   if (bannedProtocols.length > 0) {
     rules.push({
       rule: `universe.protocol:${id}`,
-      result: verdict(!includesNoCase(bannedProtocols, pool.protocol), unknownAs),
+      result: verdict(!protocolBanned(bannedProtocols, pool.protocol), unknownAs),
       actual: pool.protocol,
       limit: `not ${bannedProtocols.join(", ")}`
     });
@@ -6517,43 +6526,43 @@ function checkProposal(policy, weights2, pools) {
   return { pass: rules.every((r) => r.result === "pass"), rules };
 }
 
+// src/core/mandate-policy.ts
+var WINDOW_DAYS = { "7d": 7, "30d": 30 };
+var listOrAbsent = (list) => list && list.length > 0 ? list : void 0;
+var perOrAbsent = (map) => map && Object.keys(map).length > 0 ? { per: map } : void 0;
+function toPolicy(fields) {
+  const curators = (fields.bannedCurators ?? []).flatMap(
+    (curator) => curator.address === null ? [] : [curator.address]
+  );
+  const bannedProtocols = listOrAbsent(fields.bannedProtocols);
+  const bannedCurators = listOrAbsent(curators);
+  const chain = perOrAbsent(fields.maxPerChainPct);
+  const asset = perOrAbsent(fields.maxPerAssetPct);
+  return {
+    universe: {
+      assets: fields.allowedAssets,
+      chains: fields.allowedChains,
+      ...bannedProtocols ? { bannedProtocols } : {},
+      ...bannedCurators ? { bannedCurators } : {},
+      minPoolTvlUsd: fields.minPoolTvlUsd
+    },
+    caps: {
+      pool: { any: fields.maxPerPoolPct },
+      protocol: { any: fields.maxPerProtocolPct },
+      ...chain ? { chain } : {},
+      ...asset ? { asset } : {}
+    },
+    rebalance: {
+      yieldWindowDays: WINDOW_DAYS[fields.yieldWindow],
+      minGainPp: fields.minNetGainPp,
+      minDaysBetweenMoves: fields.minDaysBetweenMoves,
+      breachForcesMove: fields.breachForcesMove
+    }
+  };
+}
+
 // src/use-cases/read-decision-files.ts
 var percent = external_exports.number().finite().min(0).max(100);
-var texts = external_exports.array(external_exports.string());
-var cap = external_exports.object({ any: percent.optional(), per: external_exports.record(percent).optional() }).strict();
-var mandateFile = external_exports.object({
-  universe: external_exports.object({
-    assets: texts.optional(),
-    chains: texts.optional(),
-    bannedProtocols: texts.optional(),
-    bannedCurators: texts.optional(),
-    minPoolTvlUsd: external_exports.number().finite().optional()
-  }).strict().optional(),
-  caps: external_exports.object({
-    pool: cap.optional(),
-    protocol: cap.optional(),
-    chain: cap.optional(),
-    asset: cap.optional()
-  }).strict().optional(),
-  rebalance: external_exports.object({
-    yieldWindowDays: external_exports.number().int().min(1).optional(),
-    minGainPp: external_exports.number().finite().optional(),
-    // At most 100 years, so the TOO_SOON date can always be written.
-    minDaysBetweenMoves: external_exports.number().int().min(0).max(36500).optional(),
-    breachForcesMove: external_exports.boolean().optional()
-  }).strict().optional(),
-  // Top-level fields the engine knowingly ignores (identity, reporting, notes; risk is v0.2).
-  // Any other top-level key is refused, so a misspelled `caps` never means "no caps".
-  schema: external_exports.unknown().optional(),
-  client: external_exports.unknown().optional(),
-  version: external_exports.unknown().optional(),
-  status: external_exports.unknown().optional(),
-  confirmation: external_exports.unknown().optional(),
-  hash: external_exports.unknown().optional(),
-  risk: external_exports.unknown().optional(),
-  reporting: external_exports.unknown().optional(),
-  notes: external_exports.unknown().optional()
-}).strict();
 var weight = external_exports.object({ pool: external_exports.string(), pct: percent });
 var uniquePools = (list) => new Set(list.map((item) => item.pool)).size === list.length;
 var weights = external_exports.array(weight).refine(uniquePools, { message: "a pool id repeats" });
@@ -6588,22 +6597,37 @@ var FILE_FLAGS = [
   { field: "snapshot", flag: "--snapshot", from: "brava-treasury snapshot" },
   { field: "proposal", flag: "--proposal", from: "brava-treasury decide" }
 ];
-function toCap(input) {
-  return input ? { any: input.any, per: input.per } : void 0;
-}
-function toPolicy(mandate) {
-  const caps = {};
-  for (const dimension of CAP_DIMENSIONS) {
-    const value = toCap(mandate.caps?.[dimension]);
-    if (value) {
-      caps[dimension] = value;
-    }
+var MAX_PROBLEMS_SHOWN = 3;
+function readMandate(text, file) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: "it is not JSON" };
   }
-  return {
-    universe: { ...mandate.universe },
-    caps,
-    rebalance: { ...mandate.rebalance }
-  };
+  const check = `run brava-treasury mandate check --mandate ${file}`;
+  if (!isPlainObject(json)) {
+    return { ok: false, reason: "it is not a mandate.v1 object", next: check };
+  }
+  const problems = mandateProblems(json);
+  if (problems.length > 0) {
+    const shown2 = problems.slice(0, MAX_PROBLEMS_SHOWN).map((p) => `${p.field}: ${p.message.replace(/\.$/, "")}`);
+    const more = problems.length - shown2.length;
+    const list = [...shown2, ...more > 0 ? [`and ${String(more)} more`] : []].join("; ");
+    return {
+      ok: false,
+      reason: `it is not a mandate.v1 file that mandate check accepts: ${list}`,
+      next: `${check} and fix it with mandate set (a hand-edited file: copy the right kept version back)`
+    };
+  }
+  if (json.status !== "active") {
+    return {
+      ok: false,
+      reason: `it is a ${String(json.status)} version (version ${String(json.version)}), not the client's policy`,
+      next: json.status === "draft" ? `${check}; a draft needs the client's confirmation (mandate set with a confirmation) before it is the policy` : `${check}; use the active mandate.json, not a superseded version`
+    };
+  }
+  return { ok: true, value: toPolicy(json.fields) };
 }
 function parse(text, shape) {
   let json;
@@ -6644,28 +6668,36 @@ function readDecisionFiles(label, paths, reader) {
     };
   }
   const text = (field) => read.find((file) => file.field === field)?.text ?? "";
-  const mandate = parse(text("mandate"), mandateFile);
+  const mandate = readMandate(text("mandate"), paths.mandate);
   const snapshot = parse(text("snapshot"), snapshotFile);
   const proposal = paths.proposal === void 0 ? void 0 : parse(text("proposal"), proposalFile);
-  const invalid = [
+  const results = [
     { flag: "--mandate", result: mandate },
     { flag: "--snapshot", result: snapshot },
     { flag: "--proposal", result: proposal }
-  ].flatMap(({ flag, result }) => result && !result.ok ? [{ flag, reason: result.reason }] : []);
+  ];
+  const invalid = results.flatMap(
+    ({ flag, result }) => result && !result.ok ? [{ flag, reason: result.reason, next: result.next }] : []
+  );
   if (invalid.length > 0 || !mandate.ok || !snapshot.ok || proposal && !proposal.ok) {
+    const plain = invalid.filter((f) => f.next === void 0).map((f) => f.flag);
+    const steps = [
+      ...plain.length > 0 ? [`fix ${plain.join(" ")}: each must be a JSON file of the right shape`] : [],
+      ...invalid.flatMap((f) => f.next === void 0 ? [] : [`for ${f.flag}, ${f.next}`])
+    ];
     return {
       ok: false,
       error: makeError("INVALID_INPUT", {
         message: `${label} cannot read ${invalid.map((f) => `${f.flag} (${f.reason})`).join(", ")}.`,
         missing: invalid.map((f) => f.flag),
-        next: `fix ${invalid.map((f) => f.flag).join(" ")}: each must be a JSON file of the right shape`
+        next: steps.join("; ")
       })
     };
   }
   return {
     ok: true,
     files: {
-      policy: toPolicy(mandate.value),
+      policy: mandate.value,
       portfolio: {
         holdings: snapshot.value.portfolio.holdings,
         lastRebalanceAt: snapshot.value.portfolio.lastRebalanceAt
@@ -7113,8 +7145,8 @@ function runReportCheck(request, deps) {
 
 // src/core/allocate.ts
 var FULL = 1e4;
-function capHundredths(cap2) {
-  return Math.floor(cap2 * 100 + 1e-9);
+function capHundredths(cap) {
+  return Math.floor(cap * 100 + 1e-9);
 }
 function byYield(a, b) {
   const diff = (b.apyPct ?? 0) - (a.apyPct ?? 0);
@@ -7137,10 +7169,10 @@ function allocate(policy, eligible) {
     }
     let room = left;
     for (const dimension of CAP_DIMENSIONS) {
-      const cap2 = capOf(policy, dimension, keyOf(pool, dimension));
-      if (cap2 !== void 0) {
+      const cap = capOf(policy, dimension, keyOf(pool, dimension));
+      if (cap !== void 0) {
         const taken = used.get(usedKey(pool, dimension)) ?? 0;
-        room = Math.min(room, Math.max(0, capHundredths(cap2) - taken));
+        room = Math.min(room, Math.max(0, capHundredths(cap) - taken));
       }
     }
     if (room <= 0) {
@@ -7174,7 +7206,7 @@ function exclusionOf(policy, pool) {
   if (!includesNoCase(universe.chains ?? [], pool.chain)) {
     return "CHAIN_NOT_ALLOWED";
   }
-  if (includesNoCase(universe.bannedProtocols ?? [], pool.protocol)) {
+  if (protocolBanned(universe.bannedProtocols ?? [], pool.protocol)) {
     return "PROTOCOL_BANNED";
   }
   const bannedCurators = universe.bannedCurators ?? [];
