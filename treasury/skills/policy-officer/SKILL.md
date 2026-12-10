@@ -66,7 +66,7 @@ saved only after "confirm".
    ```sh
    mkdir -p /workspace/brava/mandate-changes
    cat > <changes> <<'JSON'
-   {"schema": "mandate-changes.v1", "reason": "<the client's reason>", "set": {"<field id>": "<value>"}}
+   {"schema": "mandate-changes.v1", "reason": "<the client's reason>", "set": {"<field id>": <value as JSON: 50, true, ["USDC"] or "text">}}
    JSON
    ```
 

@@ -40,21 +40,42 @@ The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, 
    brava_markets {"workspaceId": "<workspace id>", "poolSlugs": ["<pool slug>"], "view": "full", "include": ["history"], "history": {"metrics": ["apyDailyPct"]}}
    ```
 
-4. Read the activity and save the whole answer as `<folder>/activity.json`:
+4. First delete the activity pages an earlier run left in the folder:
+
+   ```sh
+   rm -f <folder>/activity-[0-9]*.json
+   ```
+
+   Then read the activity and save the whole answer as `<folder>/activity.json`:
 
    ```text
    brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"], "limit": 50}
    ```
 
-5. Make the snapshot and the facts:
+   After the snapshot (step 5), while its `notes` have an entry with code `ACTIVITY_MORE_PAGES`,
+   call brava_activity with the same arguments plus `"cursor"`, the cursor that note names, save
+   the whole answer as the file the note names (`<folder>/activity-2.json`, and so on), and run
+   the snapshot again:
+
+   ```text
+   brava_activity {"workspaceIds": ["<workspace id>"], "strategyIds": ["<strategy id>"], "limit": 50, "cursor": "<cursor from the note>"}
+   ```
+
+5. Make the snapshot:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs snapshot --in <folder> --out <folder>/snapshot.json
-   node /workspace/brava/agents/treasury/brava-treasury.mjs facts --snapshot <folder>/snapshot.json --out <folder>/facts.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs snapshot --in <folder> --strategy <strategy id> --out <folder>/snapshot.json
    ```
 
    A `notes` entry in the snapshot is a pool left out for bad data: keep it for your report. If a
    command answers `"ok": false`, do what `next` says (it names the Brava call to make), once.
+
+6. When the snapshot has no `ACTIVITY_MORE_PAGES` note left (the paging of step 4 is over), make
+   the facts from that final snapshot:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs facts --snapshot <folder>/snapshot.json --out <folder>/facts.json
+   ```
 
 ## Recipe: the day's data (daily routine)
 

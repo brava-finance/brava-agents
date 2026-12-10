@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.1.1. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:76b1e1edd621b7da2075edbc2ee5140f52560e7681a0a1a5959431ea25913866
+// brava-treasury 0.1.2. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:f46d71291c0050f45903193bbcc61727e623abf264c136f2a2585f41f266fee4
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4060,6 +4060,14 @@ function inputContract(id, shape) {
 function outputContract(id, shape) {
   return external_exports.object({ schema: external_exports.literal(`${id}.output.v1`), ok: external_exports.literal(true), ...shape }).strict().describe(`The answer of the ${id} command.`);
 }
+var anyObject = external_exports.record(external_exports.string(), external_exports.unknown());
+function contractFields(contract) {
+  if (!(contract instanceof ZodObject)) {
+    return [];
+  }
+  const shape = contract.shape;
+  return Object.entries(shape).filter(([field]) => field !== "schema");
+}
 
 // src/contracts/decision.ts
 var complyInput = inputContract("comply", { mandate: filePath, snapshot: filePath });
@@ -4148,6 +4156,10 @@ var verifyChangeOutput = outputContract("verify-change", {
   message: "match must be true exactly when differences is empty.",
   path: ["match"]
 });
+var proposalFile = external_exports.union([
+  decideOutput,
+  external_exports.object({ weights: decideOutput.shape.weights }).strict()
+]);
 
 // src/contracts/doctor.ts
 var doctorInput = inputContract("doctor", {
@@ -4308,19 +4320,34 @@ var reportRenderOutput = outputContract("report-render", {
 // src/contracts/snapshot.ts
 var snapshotInput = inputContract("snapshot", {
   in: folderPath.describe("The workspace folder holding the saved Brava answers."),
+  strategy: external_exports.string().min(1).optional().describe(
+    "A strategy id (strategyId in brava_account): the answer adds portfolio.strategy, that strategy alone (BRV-3123)."
+  ),
   out: filePath.optional()
 });
+var holdingRow = external_exports.object({ pool: external_exports.string(), usd: external_exports.number(), pct: external_exports.number() }).strict();
 var snapshotOutput = outputContract("snapshot", {
   asOf: external_exports.string().optional().describe("When the figures hold: the oldest meta.asOf of the saved answers (BRV-3076)."),
   portfolio: external_exports.object({
     totalUsd: external_exports.number(),
-    holdings: external_exports.array(external_exports.object({ pool: external_exports.string(), usd: external_exports.number(), pct: external_exports.number() }).strict()),
+    holdings: external_exports.array(holdingRow),
     idleUsd: external_exports.number().optional().describe(
       "Brava's own idle (unallocated) money over the connected workspaces; absent when Brava did not return it for every one."
     ),
     strategyNames: external_exports.array(external_exports.string()).optional().describe("The live strategies read."),
     waitingForSignature: external_exports.number().optional().describe("Saved changes waiting for a signature; absent when the answer had no changes."),
-    lastRebalanceAt: external_exports.string().nullable().optional().describe("The last finished rebalance; null when none; absent when unknown.")
+    lastRebalanceAt: external_exports.string().nullable().optional().describe("The last finished rebalance; null when none; absent when unknown."),
+    strategy: external_exports.object({
+      id: external_exports.string(),
+      name: external_exports.string(),
+      valueUsd: external_exports.number().describe("The sum of the strategy's listed holdings."),
+      holdings: external_exports.array(holdingRow).describe("Percent of the strategy (its listed holdings), not of the workspace."),
+      partial: external_exports.boolean().describe(
+        "True when Brava hid some of its holdings or a holding was left out with a note: the percents are not the whole strategy."
+      )
+    }).strict().optional().describe(
+      "Only with --strategy: that one strategy, what decide, comply and policy-check read (BRV-3123)."
+    )
   }).strict(),
   pools: external_exports.array(
     external_exports.object({
@@ -4330,6 +4357,7 @@ var snapshotOutput = outputContract("snapshot", {
       asset: external_exports.string(),
       protocol: external_exports.string(),
       apyPct: external_exports.number().optional(),
+      apy7dPct: external_exports.number().optional().describe("The 7-day yield in percent; absent when unknown (BRV-3123)."),
       tvlUsd: external_exports.number().optional(),
       curator: external_exports.string().nullable().optional().describe("The curator address; null when the pool has none; absent when unknown."),
       status: external_exports.enum(["active", "paused", "closed"]).optional().describe("Absent when unknown.")
@@ -4620,7 +4648,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.1.1";
+var VERSION = "0.1.2";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -4722,15 +4750,8 @@ function journalLineText(at, event, summary) {
 }
 
 // src/use-cases/check-input.ts
-function fieldsOf(contract) {
-  if (!(contract instanceof ZodObject)) {
-    return [];
-  }
-  const shape = contract.shape;
-  return Object.entries(shape).filter(([field]) => field !== "schema");
-}
 function checkInput(label, contract, request) {
-  const missingFields2 = fieldsOf(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
+  const missingFields2 = contractFields(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
   if (missingFields2.length > 0) {
     return {
       ok: false,
@@ -4878,9 +4899,9 @@ function saveableWeights(decision) {
   return { ok: true, weights: decision.weights };
 }
 function buildWritePayload(args) {
-  const weights2 = saveableWeights(args.decision);
-  if (!weights2.ok) {
-    return weights2;
+  const weights = saveableWeights(args.decision);
+  if (!weights.ok) {
+    return weights;
   }
   const waiting = changesOnStrategy(args.changes, args.strategyId)[0];
   if (waiting !== void 0) {
@@ -4898,7 +4919,7 @@ function buildWritePayload(args) {
       workspaceId: args.workspaceId,
       strategyId: args.strategyId,
       weights: {
-        slots: weights2.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
+        slots: weights.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
       },
       movements: []
     }
@@ -5286,7 +5307,10 @@ function runFacts(request, deps) {
 var workspace_files_default = [
   { name: "account.json", from: "brava_account (depth 3)" },
   { name: "markets.json", from: "brava_markets (with history)" },
-  { name: "activity.json", from: "brava_activity (last 30 days)" },
+  {
+    name: "activity.json",
+    from: "brava_activity (limit 50; older pages as activity-2.json, \u2026 when snapshot asks)"
+  },
   { name: "mandate.json", from: "brava-treasury mandate set" },
   { name: "snapshot.json", from: "brava-treasury snapshot" },
   { name: "team.json", from: "the team install (TT-6)" },
@@ -5339,12 +5363,22 @@ var asObjects = (value) => Array.isArray(value) ? value.filter(isObject) : [];
 var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 var isText = (value) => typeof value === "string" && value !== "";
 var isDecimal = (value) => typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value);
+var MAX_USD = Number.MAX_SAFE_INTEGER / 100;
+var usdAmount = (value) => {
+  if (!isDecimal(value)) {
+    return void 0;
+  }
+  const amount = Number(value);
+  return Number.isFinite(amount) && Math.abs(amount) <= MAX_USD ? amount : void 0;
+};
 var ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 var instant = (value) => {
   const time = typeof value === "string" ? Date.parse(value) : NaN;
   return Number.isNaN(time) ? void 0 : time;
 };
 var isoInstant = (value) => typeof value === "string" && ISO_TIME.test(value) ? instant(value) : void 0;
+var MAX_ACTIVITY_PAGES = 10;
+var activityFileName = (n) => n === 1 ? "activity.json" : `activity-${String(n)}.json`;
 function savedAnswerProblem(json) {
   if (!isObject(json) || !isObject(json.data)) {
     return "no data object";
@@ -5361,14 +5395,25 @@ function oldestAsOf(answers) {
     (oldest, time) => (instant(time) ?? 0) < (instant(oldest) ?? 0) ? time : oldest
   );
 }
-function readStrategy(strategy, account) {
+function strategyHoldings(strategy) {
   const strategyName = isText(strategy.name) ? strategy.name : "unknown";
-  if (isText(strategy.name) && !account.strategyNames.includes(strategyName)) {
-    account.strategyNames.push(strategyName);
-  }
-  for (const holding of asObjects(strategy.holdings)) {
+  const usdByPool = /* @__PURE__ */ new Map();
+  const notes = [];
+  let leftOut = 0;
+  const entries = Array.isArray(strategy.holdings) ? strategy.holdings : [];
+  for (const holding of entries) {
+    if (!isObject(holding)) {
+      leftOut += 1;
+      notes.push({
+        pool: "unknown",
+        code: "HOLDING_MALFORMED",
+        message: `account: a holding in ${strategyName} is not an object; it is left out.`
+      });
+      continue;
+    }
     if (!isText(holding.poolSlug)) {
-      account.notes.push({
+      leftOut += 1;
+      notes.push({
         pool: "unknown",
         code: "HOLDING_POOL_MISSING",
         message: `account: a holding in ${strategyName} has no pool; it is left out.`
@@ -5376,24 +5421,104 @@ function readStrategy(strategy, account) {
       continue;
     }
     if (!isDecimal(holding.valueUsd)) {
-      account.notes.push({
+      leftOut += 1;
+      notes.push({
         pool: holding.poolSlug,
         code: "HOLDING_VALUE_MISSING",
         message: `account: ${holding.poolSlug} in ${strategyName} has no value; it is left out.`
       });
       continue;
     }
-    const before = account.usdByPool.get(holding.poolSlug) ?? 0;
-    account.usdByPool.set(holding.poolSlug, before + Number(holding.valueUsd));
+    const usd2 = usdAmount(holding.valueUsd);
+    if (usd2 === void 0) {
+      leftOut += 1;
+      notes.push({
+        pool: holding.poolSlug,
+        code: "HOLDING_VALUE_INVALID",
+        message: `account: ${holding.poolSlug} in ${strategyName} has a value that is not a usable amount; it is left out.`
+      });
+      continue;
+    }
+    usdByPool.set(holding.poolSlug, (usdByPool.get(holding.poolSlug) ?? 0) + usd2);
   }
   const hidden = strategy.hiddenHoldingCount;
   if (isNumber(hidden) && hidden > 0) {
-    account.notes.push({
+    notes.push({
       pool: "unknown",
       code: "HOLDINGS_HIDDEN",
       message: `account: ${hidden} holdings of ${strategyName} are not in the answer; the weights may be incomplete.`
     });
   }
+  return { usdByPool, notes, leftOut };
+}
+function readStrategy(strategy, account) {
+  if (isText(strategy.name) && !account.strategyNames.includes(strategy.name)) {
+    account.strategyNames.push(strategy.name);
+  }
+  const read = strategyHoldings(strategy);
+  for (const [pool, usd2] of read.usdByPool) {
+    account.usdByPool.set(pool, (account.usdByPool.get(pool) ?? 0) + usd2);
+  }
+  account.notes.push(...read.notes);
+}
+var connectedWorkspaces = (accountJson) => asObjects(dataOf(accountJson).workspaces).filter((w) => w.connected === true);
+var byUsd = (a, b) => b.usd - a.usd || (a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0);
+function sharesOfWhole(rows) {
+  if (!rows.every((row) => Number.isFinite(row.usd * 100))) {
+    return rows.map(() => 0);
+  }
+  const cents = rows.map((row) => BigInt(Math.round(row.usd * 100)));
+  const total = cents.reduce((sum, value) => sum + value, BigInt(0));
+  if (rows.length === 0 || cents.some((value) => value <= BigInt(0))) {
+    const sum = rows.reduce((acc, row) => acc + row.usd, 0);
+    return rows.map((row) => sum === 0 ? 0 : round(row.usd / sum * 100, 2));
+  }
+  const whole = BigInt(1e4);
+  const parts = cents.map((value, index) => ({
+    index,
+    floor: value * whole / total,
+    remainder: value * whole % total,
+    cents: value,
+    pool: rows[index]?.pool ?? ""
+  }));
+  let left = Number(whole - parts.reduce((sum, part) => sum + part.floor, BigInt(0)));
+  const order = [...parts].sort(
+    (a, b) => a.remainder !== b.remainder ? a.remainder > b.remainder ? -1 : 1 : a.cents !== b.cents ? a.cents > b.cents ? -1 : 1 : a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0
+  );
+  const hundredths = parts.map((part) => Number(part.floor));
+  for (const part of order) {
+    if (left <= 0) {
+      break;
+    }
+    hundredths[part.index] = (hundredths[part.index] ?? 0) + 1;
+    left -= 1;
+  }
+  return hundredths.map((value) => round(value / 100, 2));
+}
+function strategyOf(accountJson, id) {
+  const strategy = connectedWorkspaces(accountJson).flatMap((workspace) => asObjects(workspace.strategies)).find((s) => s.strategyId === id);
+  if (!strategy) {
+    return void 0;
+  }
+  const read = strategyHoldings(strategy);
+  const rounded = [...read.usdByPool].map(([pool, usd2]) => ({ pool, usd: round(usd2, 2) })).filter((holding) => holding.usd !== 0);
+  const valueUsd = round(
+    rounded.reduce((sum, holding) => sum + holding.usd, 0),
+    2
+  );
+  const pcts = sharesOfWhole(rounded);
+  const holdings = rounded.map((holding, i) => ({ ...holding, pct: pcts[i] ?? 0 })).sort(byUsd);
+  const hidden = strategy.hiddenHoldingCount;
+  return {
+    block: {
+      id,
+      name: isText(strategy.name) ? strategy.name : id,
+      valueUsd,
+      holdings,
+      partial: isNumber(hidden) && hidden > 0 || read.leftOut > 0
+    },
+    notes: strategy.status === "live" ? [] : read.notes
+  };
 }
 function readAccount(accountJson) {
   const account = {
@@ -5408,21 +5533,23 @@ function readAccount(accountJson) {
     strategyNames: [],
     waiting: void 0
   };
-  const connected = asObjects(dataOf(accountJson).workspaces).filter((w) => w.connected === true);
+  const connected = connectedWorkspaces(accountJson);
   account.connectedCount = connected.length;
   for (const workspace of connected) {
-    if (isDecimal(workspace.idleUsd)) {
-      account.idleUsd += Number(workspace.idleUsd);
+    const idle = usdAmount(workspace.idleUsd);
+    if (idle !== void 0) {
+      account.idleUsd += idle;
     } else {
       account.allIdle = false;
     }
-    if (isDecimal(workspace.totalValueUsd)) {
-      account.totalsUsd.push(Number(workspace.totalValueUsd));
+    const total = usdAmount(workspace.totalValueUsd);
+    if (total !== void 0) {
+      account.totalsUsd.push(total);
     } else {
       account.allTotals = false;
     }
     if (Array.isArray(workspace.changes)) {
-      const rows = asObjects(workspace.changes).filter((c) => c.awaitingSignature);
+      const rows = asObjects(workspace.changes);
       account.waiting = (account.waiting ?? 0) + rows.length;
     }
     for (const strategy of asObjects(workspace.strategies)) {
@@ -5444,12 +5571,15 @@ function buildHoldings(account) {
   const holdings = rounded.map((holding) => ({
     ...holding,
     pct: totalUsd === 0 ? 0 : round(holding.usd / totalUsd * 100, 2)
-  })).sort((a, b) => b.usd - a.usd || (a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0));
+  })).sort(byUsd);
   return { totalUsd, holdings, partial };
 }
 var REBALANCE_TYPES = ["rebalance", "change"];
 var FINISHED_OUTCOMES = ["done", "partly_done"];
 function finishedRebalanceTime(row) {
+  if (!isObject(row)) {
+    return void 0;
+  }
   const finished = REBALANCE_TYPES.includes(row.type) && FINISHED_OUTCOMES.includes(row.outcome);
   if (!finished) {
     return void 0;
@@ -5457,28 +5587,51 @@ function finishedRebalanceTime(row) {
   const time = [row.finalAt, row.recordedAt, row.landedAt].find((t) => isoInstant(t) !== void 0);
   return typeof time === "string" ? time : void 0;
 }
-function lastRebalanceAt(activityJson) {
-  const transactions = dataOf(activityJson).transactions;
-  if (!Array.isArray(transactions)) {
-    return void 0;
-  }
+function transactionsFailed(activityJson) {
   const unavailable = activityJson.unavailable;
-  const transactionsFailed = Array.isArray(unavailable) && asObjects(unavailable).some(
+  return Array.isArray(unavailable) && asObjects(unavailable).some(
     (entry) => typeof entry.path === "string" && (entry.path === "transactions" || entry.path.startsWith("transactions[") || entry.path === "data.transactions" || entry.path.startsWith("data.transactions["))
   );
-  if (transactionsFailed) {
-    return void 0;
-  }
+}
+var later = (a, b) => a === null || b !== null && (instant(b) ?? 0) > (instant(a) ?? 0) ? b : a;
+function latestOnPage(activityJson) {
   let latest = null;
-  for (const row of asObjects(transactions)) {
-    const time = finishedRebalanceTime(row);
-    if (time !== void 0 && (latest === null || (instant(time) ?? 0) > (instant(latest) ?? 0))) {
-      latest = time;
+  for (const row of asObjects(dataOf(activityJson).transactions)) {
+    latest = later(latest, finishedRebalanceTime(row) ?? null);
+  }
+  return latest;
+}
+function lastRebalance(pages) {
+  let latest = null;
+  for (const [i, page] of pages.entries()) {
+    if (!Array.isArray(dataOf(page).transactions) || transactionsFailed(page)) {
+      return { at: latest ?? void 0 };
+    }
+    latest = later(latest, latestOnPage(page));
+    const cursor = dataOf(page).nextCursor;
+    if (typeof cursor !== "string" || cursor === "") {
+      return { at: latest };
+    }
+    if (i === pages.length - 1 && latest === null) {
+      return { at: void 0, more: { cursor, pagesRead: i + 1 } };
     }
   }
-  const cursor = dataOf(activityJson).nextCursor;
-  const olderUnread = typeof cursor === "string" && cursor !== "";
-  return latest === null && olderUnread ? void 0 : latest;
+  return { at: latest ?? void 0 };
+}
+function activityNote(more) {
+  if (more.pagesRead >= MAX_ACTIVITY_PAGES) {
+    return {
+      pool: "activity",
+      code: "ACTIVITY_PAGE_LIMIT",
+      message: `activity: no finished rebalance on the ${String(more.pagesRead)} pages read, the most snapshot reads; the last rebalance is unknown.`
+    };
+  }
+  const next = activityFileName(more.pagesRead + 1);
+  return {
+    pool: "activity",
+    code: "ACTIVITY_MORE_PAGES",
+    message: `activity: no finished rebalance on the ${String(more.pagesRead)} page(s) read and Brava has older rows (cursor ${more.cursor}); call brava_activity with the same arguments plus "cursor": "${more.cursor}", save the answer as ${next} and run snapshot again.`
+  };
 }
 var REQUIRED_POOL_KEYS = ["poolSlug", "name", "chain", "asset", "project"];
 var present = (value) => value !== void 0 && value !== null;
@@ -5501,11 +5654,32 @@ function apy30d(row) {
   if (apy.window === "30d" && isNumber(apy.value)) {
     return round(apy.value, 4);
   }
-  const points = asObjects(nested(nested(row, "history"), "apyDailyPct").points).filter((point) => isNumber(point.v) && instant(point.t) !== void 0).sort((a, b) => (instant(a.t) ?? 0) - (instant(b.t) ?? 0)).slice(-30);
-  if (points.length < 30) {
+  return meanOfLastPoints(row, 30);
+}
+function meanOfLastPoints(row, days) {
+  const points = asObjects(nested(nested(row, "history"), "apyDailyPct").points).filter((point) => isNumber(point.v) && instant(point.t) !== void 0).sort((a, b) => (instant(a.t) ?? 0) - (instant(b.t) ?? 0)).slice(-days);
+  if (points.length < days) {
     return void 0;
   }
-  return round(points.reduce((sum, point) => sum + point.v, 0) / 30, 4);
+  return round(points.reduce((sum, point) => sum + point.v, 0) / days, 4);
+}
+var invalid7d = (row) => {
+  const window7 = nested(nested(row, "apyWindows"), "7d").value;
+  return present(window7) && !isNumber(window7);
+};
+function apy7d(row) {
+  const window7 = nested(nested(row, "apyWindows"), "7d").value;
+  if (isNumber(window7)) {
+    return round(window7, 4);
+  }
+  if (invalid7d(row)) {
+    return void 0;
+  }
+  const apy = nested(row, "apy");
+  if (apy.window === "7d" && isNumber(apy.value)) {
+    return round(apy.value, 4);
+  }
+  return meanOfLastPoints(row, 7);
 }
 function poolStatus(row) {
   if (row.shutdown === true || row.stage === "winding_down" || row.stage === "archived") {
@@ -5521,6 +5695,7 @@ function poolStatus(row) {
 }
 function buildPool(row) {
   const apyPct = apy30d(row);
+  const apy7dPct = apy7d(row);
   const tvl = nested(row, "tvl").value;
   const status = poolStatus(row);
   return {
@@ -5530,6 +5705,7 @@ function buildPool(row) {
     asset: row.asset,
     protocol: row.project,
     ...apyPct !== void 0 ? { apyPct } : {},
+    ...apy7dPct !== void 0 ? { apy7dPct } : {},
     ...isNumber(tvl) ? { tvlUsd: round(tvl, 2) } : {},
     ...typeof row.curator === "string" ? { curator: row.curator.toLowerCase() } : row.curator === null ? { curator: null } : {},
     ...status !== void 0 ? { status } : {}
@@ -5582,6 +5758,13 @@ function readMarkets(marketsJson) {
     const pool = buildPool(row);
     kept.add(pool.pool);
     pools.push(pool);
+    if (invalid7d(row)) {
+      notes.push({
+        pool: pool.pool,
+        code: "POOL_VALUE_INVALID",
+        message: `markets: ${pool.pool} has an apyWindows.7d that is not a number; its 7-day yield is left out.`
+      });
+    }
     if (pool.apyPct === void 0) {
       notes.push({
         pool: pool.pool,
@@ -5593,6 +5776,10 @@ function readMarkets(marketsJson) {
   return { pools, notes };
 }
 function buildSnapshot(input) {
+  const strategy = input.strategy === void 0 ? void 0 : strategyOf(input.account, input.strategy);
+  if (input.strategy !== void 0 && strategy === void 0) {
+    return { unknownStrategy: true };
+  }
   const account = readAccount(input.account);
   const { totalUsd, holdings, partial } = buildHoldings(account);
   const markets = readMarkets(input.markets);
@@ -5602,22 +5789,24 @@ function buildSnapshot(input) {
     code: "HELD_POOL_NOT_IN_MARKETS",
     message: `markets: ${holding.pool} is held but has no market data.`
   }));
-  const rebalance = lastRebalanceAt(input.activity);
+  const rebalance = lastRebalance(input.activity);
   return {
     schema: "snapshot.output.v1",
     ok: true,
-    asOf: oldestAsOf([input.account, input.markets, input.activity]),
+    asOf: oldestAsOf([input.account, input.markets, ...input.activity]),
     portfolio: {
       totalUsd,
       ...account.allIdle && account.connectedCount > 0 ? { idleUsd: round(account.idleUsd, 2) } : {},
       holdings,
       strategyNames: account.strategyNames,
       ...account.waiting !== void 0 ? { waitingForSignature: account.waiting } : {},
-      ...rebalance !== void 0 ? { lastRebalanceAt: rebalance } : {}
+      ...rebalance.at !== void 0 ? { lastRebalanceAt: rebalance.at } : {},
+      ...strategy ? { strategy: strategy.block } : {}
     },
     pools: markets.pools,
     notes: [
       ...account.notes,
+      ...strategy?.notes ?? [],
       ...partial ? [
         {
           pool: "unknown",
@@ -5626,7 +5815,8 @@ function buildSnapshot(input) {
         }
       ] : [],
       ...markets.notes,
-      ...heldNotes
+      ...heldNotes,
+      ...rebalance.more ? [activityNote(rebalance.more)] : []
     ]
   };
 }
@@ -5651,6 +5841,48 @@ function unreadableError(path2, file, reason) {
     missing: ["--in"],
     next: `save the ${file.tool} answer again as ${file.name}, exactly as Brava returned it`
   });
+}
+function unknownStrategyError(id) {
+  return makeError("INVALID_INPUT", {
+    message: `snapshot found no strategy ${id} in the connected workspaces of account.json.`,
+    missing: ["--strategy"],
+    next: 'check strategy.id in /workspace/brava/team.json, and save brava_account again with "strategyIds": [<that id>]'
+  });
+}
+function parseSaved(path2, file, text) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, error: unreadableError(path2, file, "not JSON") };
+  }
+  const problem = savedAnswerProblem(json);
+  if (problem !== void 0) {
+    return { ok: false, error: unreadableError(path2, file, problem) };
+  }
+  return { ok: true, json };
+}
+function readOlderPages(dir, deps) {
+  const pages = [];
+  for (let n = 2; n <= MAX_ACTIVITY_PAGES; n += 1) {
+    const file = { name: activityFileName(n), tool: "brava_activity" };
+    const path2 = pathInFolder(dir, file.name);
+    let text;
+    try {
+      text = deps.reader.readText(path2);
+    } catch {
+      return { ok: false, error: unreadableError(path2, file, "not readable") };
+    }
+    if (text === void 0) {
+      break;
+    }
+    const parsed = parseSaved(path2, file, text);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    pages.push(parsed.json);
+  }
+  return { ok: true, pages };
 }
 function runSnapshot(request, deps) {
   const checked = checkInput("snapshot", snapshotInput, request);
@@ -5678,20 +5910,26 @@ function runSnapshot(request, deps) {
   }
   const parsed = [];
   for (const [i, file] of SAVED.entries()) {
-    const path2 = pathInFolder(dir, file.name);
-    let json;
-    try {
-      json = JSON.parse(texts[i] ?? "");
-    } catch {
-      return unreadableError(path2, file, "not JSON");
+    const read = parseSaved(pathInFolder(dir, file.name), file, texts[i] ?? "");
+    if (!read.ok) {
+      return read.error;
     }
-    const problem = savedAnswerProblem(json);
-    if (problem !== void 0) {
-      return unreadableError(path2, file, problem);
-    }
-    parsed.push(json);
+    parsed.push(read.json);
   }
-  const answer = buildSnapshot({ account: parsed[0], markets: parsed[1], activity: parsed[2] });
+  const older = readOlderPages(dir, deps);
+  if (!older.ok) {
+    return older.error;
+  }
+  const strategy = checked.input.strategy;
+  const answer = buildSnapshot({
+    account: parsed[0],
+    markets: parsed[1],
+    activity: [parsed[2], ...older.pages],
+    strategy
+  });
+  if ("unknownStrategy" in answer) {
+    return unknownStrategyError(strategy ?? "");
+  }
   const checkedAnswer = checkOutput("snapshot", snapshotOutput, answer);
   if (checkedAnswer !== answer) {
     return checkedAnswer;
@@ -6267,7 +6505,6 @@ function mandateProblems(doc) {
 }
 
 // src/use-cases/read-contract-file.ts
-var anyObject = external_exports.record(external_exports.string(), external_exports.unknown());
 function readContractFile2(reader, path2, contract, schemaName, name = path2) {
   const text = reader.readText(path2);
   if (text === void 0) {
@@ -6360,12 +6597,18 @@ function capOf(policy, dimension, key) {
   if (!cap) {
     return void 0;
   }
-  const same = dimension === "pool" ? (name) => name === key : (name) => name.toLowerCase() === key.toLowerCase();
+  const same = (name) => groupOf(dimension, name) === groupOf(dimension, key);
   const per = Object.entries(cap.per ?? {}).find(([name]) => same(name));
   return per ? per[1] : cap.any;
 }
 function keyOf(pool, dimension) {
   return dimension === "pool" ? pool.pool : pool[dimension];
+}
+function groupOf(dimension, key) {
+  if (dimension === "pool") {
+    return key;
+  }
+  return dimension === "protocol" ? protocolFamily(key) : key.toLowerCase();
 }
 
 // src/core/policy.ts
@@ -6444,15 +6687,15 @@ function universeRules(policy, pool, unknownAs) {
   }
   return rules;
 }
-function limitRules(policy, weights2, pools, unknownAs) {
+function limitRules(policy, weights, pools, unknownAs) {
   const byId = new Map(pools.map((pool) => [pool.pool, pool]));
-  const weighted = weights2.filter((w) => w.pct > 0);
+  const weighted = weights.filter((w) => w.pct > 0);
   const rules = [];
-  for (const weight2 of weighted) {
-    const pool = byId.get(weight2.pool);
+  for (const weight of weighted) {
+    const pool = byId.get(weight.pool);
     if (!pool) {
       rules.push({
-        rule: `pool.known:${weight2.pool}`,
+        rule: `pool.known:${weight.pool}`,
         result: unknownAs,
         actual: null,
         limit: null
@@ -6465,22 +6708,22 @@ function limitRules(policy, weights2, pools, unknownAs) {
   for (const dimension of CAP_DIMENSIONS) {
     const sums = /* @__PURE__ */ new Map();
     const names = /* @__PURE__ */ new Map();
-    for (const weight2 of weighted) {
-      const pool = byId.get(weight2.pool);
+    for (const weight of weighted) {
+      const pool = byId.get(weight.pool);
       let key;
       if (dimension === "pool") {
-        key = weight2.pool;
+        key = weight.pool;
       } else if (pool) {
         key = keyOf(pool, dimension);
       } else {
         continue;
       }
-      const folded = dimension === "pool" ? key : key.toLowerCase();
+      const folded = groupOf(dimension, key);
       if (!names.has(folded)) {
-        const first = dimension === "pool" ? void 0 : pools.find((p) => keyOf(p, dimension).toLowerCase() === folded);
+        const first = dimension === "pool" ? void 0 : pools.find((p) => groupOf(dimension, keyOf(p, dimension)) === folded);
         names.set(folded, first ? keyOf(first, dimension) : key);
       }
-      sums.set(folded, (sums.get(folded) ?? 0) + weight2.pct);
+      sums.set(folded, (sums.get(folded) ?? 0) + weight.pct);
     }
     for (const [folded, sum] of sums) {
       const name = names.get(folded) ?? folded;
@@ -6510,8 +6753,8 @@ function checkHoldings(policy, holdings, pools) {
   const rules = limitRules(policy, holdings, pools, "fail");
   return { pass: rules.every((r) => r.result === "pass"), rules };
 }
-function checkProposal(policy, weights2, pools) {
-  const exactTotal = weights2.reduce((sum, w) => sum + w.pct, 0);
+function checkProposal(policy, weights, pools) {
+  const exactTotal = weights.reduce((sum, w) => sum + w.pct, 0);
   const totalOk = Math.abs(exactTotal - 100) <= EPSILON2;
   const total = shown(exactTotal, !totalOk && round4(exactTotal) === 100);
   const rules = [
@@ -6521,9 +6764,73 @@ function checkProposal(policy, weights2, pools) {
       actual: total,
       limit: 100
     },
-    ...limitRules(policy, weights2, pools, "unknown")
+    ...limitRules(policy, weights, pools, "unknown")
   ];
   return { pass: rules.every((r) => r.result === "pass"), rules };
+}
+
+// src/core/decision-input.ts
+function repeatedPool(list) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of list) {
+    if (seen.has(item.pool)) {
+      return item.pool;
+    }
+    seen.add(item.pool);
+  }
+  return void 0;
+}
+function weightsProblem(list, where) {
+  const repeated = repeatedPool(list);
+  if (repeated !== void 0) {
+    return `${where}: the pool ${repeated} repeats`;
+  }
+  const outside = list.find((w) => !Number.isFinite(w.pct) || w.pct < 0 || w.pct > 100);
+  return outside ? `${where}: ${outside.pool} has a percent outside 0..100` : void 0;
+}
+var STRATEGY_SNAPSHOT = "brava-treasury snapshot --in <folder> --strategy <strategy id> --out <folder>/snapshot.json";
+function decisionSnapshot(snapshot) {
+  const strategy = snapshot.portfolio.strategy;
+  if (strategy === void 0) {
+    return {
+      ok: false,
+      reason: "it has no portfolio.strategy: it is the whole workspace, not one strategy, so its shares are not the strategy's weights",
+      next: `make the snapshot of the strategy: ${STRATEGY_SNAPSHOT}`
+    };
+  }
+  if (strategy.partial) {
+    return {
+      ok: false,
+      reason: `portfolio.strategy (${strategy.id}) is partial: Brava did not list every holding, or one was left out, so its shares are not the whole strategy`,
+      next: `save brava_account again for that strategy alone ("strategyIds": ["${strategy.id}"]), then run ${STRATEGY_SNAPSHOT}`
+    };
+  }
+  const holdings = strategy.holdings.map((h) => ({ pool: h.pool, pct: h.pct }));
+  const repeated = repeatedPool(snapshot.pools);
+  const total = holdings.reduce((sum, h) => sum + h.pct, 0);
+  const problems = [
+    weightsProblem(holdings, "portfolio.strategy.holdings"),
+    // A strategy's shares are the whole strategy: they total 100% (an empty strategy has none).
+    holdings.length > 0 && !(Math.abs(total - 100) <= EPSILON2) ? `portfolio.strategy.holdings: the holdings add up to ${String(total)}%, not 100%, so they are not the whole strategy` : void 0,
+    repeated === void 0 ? void 0 : `pools: the pool ${repeated} repeats`
+  ];
+  const last = snapshot.portfolio.lastRebalanceAt;
+  if (typeof last === "string" && (!isoTime.safeParse(last).success || !Number.isFinite(Date.parse(last)))) {
+    problems.push("portfolio.lastRebalanceAt: not an ISO time with a zone");
+  }
+  const problem = problems.find((p) => p !== void 0);
+  if (problem !== void 0) {
+    return { ok: false, reason: problem };
+  }
+  return {
+    ok: true,
+    value: { portfolio: { holdings, lastRebalanceAt: last }, pools: snapshot.pools }
+  };
+}
+function decisionProposal(weights) {
+  const list = weights.map((w) => ({ pool: w.pool, pct: w.pct }));
+  const problem = weightsProblem(list, "weights");
+  return problem === void 0 ? { ok: true, value: list } : { ok: false, reason: problem };
 }
 
 // src/core/mandate-policy.ts
@@ -6562,36 +6869,6 @@ function toPolicy(fields) {
 }
 
 // src/use-cases/read-decision-files.ts
-var percent = external_exports.number().finite().min(0).max(100);
-var weight = external_exports.object({ pool: external_exports.string(), pct: percent });
-var uniquePools = (list) => new Set(list.map((item) => item.pool)).size === list.length;
-var weights = external_exports.array(weight).refine(uniquePools, { message: "a pool id repeats" });
-var snapshotFile = external_exports.object({
-  // Notes are ignored, except TOTAL_PARTIAL: the shares were computed against a partial sum.
-  notes: external_exports.array(external_exports.object({ code: external_exports.string() }).passthrough()).refine((list) => !list.some((note) => note.code === "TOTAL_PARTIAL"), {
-    message: "the snapshot has a TOTAL_PARTIAL note: Brava did not return the total balance, so the shares may be too high"
-  }).optional(),
-  portfolio: external_exports.object({
-    holdings: weights.refine(
-      (list) => list.reduce((sum, item) => sum + item.pct, 0) <= 100 + EPSILON2,
-      { message: "the holdings add up to more than 100%" }
-    ),
-    lastRebalanceAt: external_exports.string().datetime({ offset: true }).refine((time) => Number.isFinite(Date.parse(time)), { message: "not a real time" }).nullable().optional()
-  }),
-  pools: external_exports.array(
-    external_exports.object({
-      pool: external_exports.string(),
-      chain: external_exports.string(),
-      asset: external_exports.string(),
-      protocol: external_exports.string(),
-      curator: external_exports.string().nullable().optional(),
-      status: external_exports.enum(["active", "paused", "closed"]).optional(),
-      apyPct: external_exports.number().finite().optional(),
-      tvlUsd: external_exports.number().finite().optional()
-    })
-  ).refine(uniquePools, { message: "a pool id repeats" })
-});
-var proposalFile = external_exports.object({ weights });
 var FILE_FLAGS = [
   { field: "mandate", flag: "--mandate", from: "brava-treasury mandate set" },
   { field: "snapshot", flag: "--snapshot", from: "brava-treasury snapshot" },
@@ -6669,8 +6946,10 @@ function readDecisionFiles(label, paths, reader) {
   }
   const text = (field) => read.find((file) => file.field === field)?.text ?? "";
   const mandate = readMandate(text("mandate"), paths.mandate);
-  const snapshot = parse(text("snapshot"), snapshotFile);
-  const proposal = paths.proposal === void 0 ? void 0 : parse(text("proposal"), proposalFile);
+  const snapshotJson = parse(text("snapshot"), snapshotOutput);
+  const snapshot = snapshotJson.ok ? decisionSnapshot(snapshotJson.value) : snapshotJson;
+  const proposalJson = paths.proposal === void 0 ? void 0 : parse(text("proposal"), proposalFile);
+  const proposal = proposalJson?.ok ? decisionProposal(proposalJson.value.weights) : proposalJson;
   const results = [
     { flag: "--mandate", result: mandate },
     { flag: "--snapshot", result: snapshot },
@@ -6698,12 +6977,9 @@ function readDecisionFiles(label, paths, reader) {
     ok: true,
     files: {
       policy: mandate.value,
-      portfolio: {
-        holdings: snapshot.value.portfolio.holdings,
-        lastRebalanceAt: snapshot.value.portfolio.lastRebalanceAt
-      },
+      portfolio: snapshot.value.portfolio,
       pools: snapshot.value.pools,
-      proposal: proposal?.ok ? proposal.value.weights : void 0
+      proposal: proposal?.ok ? proposal.value : void 0
     }
   };
 }
@@ -7160,9 +7436,9 @@ function byYield(a, b) {
 }
 function allocate(policy, eligible) {
   const used = /* @__PURE__ */ new Map();
-  const usedKey = (pool, dimension) => dimension === "pool" ? `pool:${pool.pool}` : `${dimension}:${keyOf(pool, dimension).toLowerCase()}`;
+  const usedKey = (pool, dimension) => `${dimension}:${groupOf(dimension, keyOf(pool, dimension))}`;
   let left = FULL;
-  const weights2 = [];
+  const weights = [];
   for (const pool of [...eligible].sort(byYield)) {
     if (left === 0) {
       break;
@@ -7183,9 +7459,9 @@ function allocate(policy, eligible) {
       used.set(key, (used.get(key) ?? 0) + room);
     }
     left -= room;
-    weights2.push({ pool: pool.pool, pct: room / 100 });
+    weights.push({ pool: pool.pool, pct: room / 100 });
   }
-  return left === 0 ? { ok: true, weights: weights2 } : { ok: false };
+  return left === 0 ? { ok: true, weights } : { ok: false };
 }
 
 // src/core/eligibility.ts
@@ -7246,7 +7522,16 @@ function eligiblePools(policy, pools) {
 
 // src/core/decide.ts
 var DAY_MS = 864e5;
-var YIELD_WINDOW_DAYS = 30;
+var DEFAULT_WINDOW_DAYS = 30;
+function poolsForWindow(pools, windowDays) {
+  if (windowDays === 30) {
+    return pools;
+  }
+  if (windowDays === 7 && pools.some((pool) => pool.apy7dPct !== void 0)) {
+    return pools.map((pool) => ({ ...pool, apyPct: pool.apy7dPct }));
+  }
+  return void 0;
+}
 function insufficient(reason, missing, flip, gainPp = null) {
   return { outcome: "INSUFFICIENT_DATA", reason, weights: [], gainPp, flip, missing };
 }
@@ -7269,8 +7554,8 @@ function missingFields(policy) {
   }
   return missing.sort();
 }
-function yieldOf(weights2, byId) {
-  return weights2.reduce((sum, w) => sum + w.pct * (byId.get(w.pool)?.apyPct ?? 0) / 100, 0);
+function yieldOf(weights, byId) {
+  return weights.reduce((sum, w) => sum + w.pct * (byId.get(w.pool)?.apyPct ?? 0) / 100, 0);
 }
 function sameWeights(a, b) {
   const asSet = (ws) => new Set(ws.filter((w) => w.pct > 0).map((w) => `${w.pool}\0${Math.round(w.pct * 100)}`));
@@ -7278,7 +7563,7 @@ function sameWeights(a, b) {
   const right = asSet(b);
   return left.size === right.size && [...left].every((entry) => right.has(entry));
 }
-function decide(policy, portfolio, pools, now) {
+function decide(policy, portfolio, snapshotPools, now) {
   const missing = missingFields(policy);
   const { minGainPp, minDaysBetweenMoves, breachForcesMove } = policy.rebalance;
   if (missing.length > 0 || minGainPp === void 0 || minDaysBetweenMoves === void 0 || breachForcesMove === void 0) {
@@ -7288,8 +7573,9 @@ function decide(policy, portfolio, pools, now) {
       `a mandate with ${missing.join(", ")} would let the engine decide`
     );
   }
-  const windowDays = policy.rebalance.yieldWindowDays ?? YIELD_WINDOW_DAYS;
-  if (windowDays !== YIELD_WINDOW_DAYS) {
+  const windowDays = policy.rebalance.yieldWindowDays ?? DEFAULT_WINDOW_DAYS;
+  const pools = poolsForWindow(snapshotPools, windowDays);
+  if (pools === void 0) {
     return insufficient(
       "YIELD_WINDOW_UNAVAILABLE",
       [`snapshot.pools[].apy${windowDays}d`],
@@ -7334,7 +7620,7 @@ function decide(policy, portfolio, pools, now) {
     if (sameWeights(target.weights, held)) {
       return hold(
         "AT_TARGET",
-        "a pool with a higher 30-day yield within the caps would give REBALANCE"
+        `a pool with a higher ${String(windowDays)}-day yield within the caps would give REBALANCE`
       );
     }
     if (gainPp < minGainPp) {
@@ -8169,7 +8455,7 @@ function runSetMandateVersion(request, deps) {
 // data/team.json
 var team_default = {
   ruleCount: 12,
-  rulesCheck: "e2ee1cdc",
+  rulesCheck: "d2fa37bf",
   roles: [
     {
       role: "lead",
@@ -8320,16 +8606,16 @@ function runVerifyChange(request, deps) {
   if (!decision.ok) {
     return decision.error;
   }
-  const weights2 = saveableWeights(decision.decision);
-  if (!weights2.ok) {
-    return weights2.error;
+  const weights = saveableWeights(decision.decision);
+  if (!weights.ok) {
+    return weights.error;
   }
   const changes = readChanges(deps.changes, readBack, workspace, "--read-back");
   if (!changes.ok) {
     return changes.error;
   }
   const compared = compareSavedChange({
-    weights: weights2.weights,
+    weights: weights.weights,
     strategyId: strategy,
     changes: changes.changes
   });
