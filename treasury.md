@@ -1,4 +1,4 @@
-# Brava Treasury Team: install message v0.3 (treasury-v0.1.1)
+# Brava Treasury Team: install message v0.3 (treasury-v0.1.2)
 
 Paste this whole message into your main Grok Bot.
 
@@ -25,19 +25,19 @@ exists: keep what works, fix only what is missing or broken, and say "already do
 Run `node --version` on your computer and tell me the result in one line. If Node is missing,
 STOP. Step 2 checks that the version is new enough.
 
-## Step 2: get the team's files (pinned to treasury-v0.1.1)
+## Step 2: get the team's files (pinned to treasury-v0.1.2)
 
 Everything lives in `/workspace/brava`, never in `/tmp`.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`.
-   - It prints `treasury-v0.1.1`: already done.
+   - It prints `treasury-v0.1.2`: already done.
    - It prints anything else: STOP. Tell me what it printed and that this install message is
-     pinned to `treasury-v0.1.1`. To update an existing team, use https://github.com/brava-finance/brava-agents/blob/treasury-v0.1.1/treasury/UPDATE.md instead.
+     pinned to `treasury-v0.1.2`. To update an existing team, use https://github.com/brava-finance/brava-agents/blob/treasury-v0.1.2/treasury/UPDATE.md instead.
 2. Otherwise:
 
    ```sh
    mkdir -p /workspace/brava
-   git clone --depth 1 --branch treasury-v0.1.1 https://github.com/brava-finance/brava-agents /workspace/brava/agents
+   git clone --depth 1 --branch treasury-v0.1.2 https://github.com/brava-finance/brava-agents /workspace/brava/agents
    ```
 
 3. Check the tool runs on this computer:
@@ -72,7 +72,7 @@ Otherwise:
 3. Write `/workspace/brava/team.json`:
 
    ```json
-   {"schema": "team.v1", "tag": "treasury-v0.1.1", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
+   {"schema": "team.v1", "tag": "treasury-v0.1.2", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
    ```
 
 ## Step 5: remember one rule for yourself
