@@ -31,6 +31,8 @@ A result is { data, meta, unavailable }; meta.asOf is when the figures hold. hea
 
 Each `unavailable` entry is `{ path, kind, reason, detail? }`: kind `not_requested` (call again with the option it names), `not_applicable` (it does not exist for this object), `failed` (Brava could not read it; try again later). `reason` is a fixed code; `detail` holds the counts or the sentence.
 
+Docs: asked who audited Brava, cite https://docs.brava.finance/technical/audits by its address, never from memory; security, custody and emergency access: the pages at https://docs.brava.finance/.
+
 Full guide: the MCP resource skill://brava/SKILL.md documents fields, money flows and the Actions page; the reference files it lists cover pool fields, exposure and history.
 
 Use brava_feedback when the person asks to report something or save an eval case, and once when no tool can do what they asked (one sentence on it). Offer it; send it if they agree.
@@ -59,7 +61,7 @@ Use brava_feedback when the person asks to report something or save an eval case
 - Allocate, which network: a deposit movement is paid first from the unallocated funds of its asset on its `chainId`. Set `chainId` to the network where `brava_account` `idleByNetwork` shows that money, never a network that shows $0 of it. The strategy's pools may be on other networks: Brava bridges a USDC deposit to them in the same signature.
 - Not enough money on an Allocate: the write warning `insufficient_balance` on a deposit movement, or the build refusal `target_insufficient_balance` { asset, chainId, requested, available } (`brava_account` with include build; the amounts are base units, so quote the message's figures), means the unallocated funds of that asset on that network do not cover it. Offer to use the network that holds the money (`brava_account` `idleByNetwork`), or to lower the amount; only when no network holds enough, `addFundsUrl` so they Deposit. Write again once they agree. On a Redeem, Withdraw or Transfer the warning (and, on a Withdraw or Transfer, the refusal) means the pools, the strategy or the unallocated funds hold less than asked: offer a lower amount (or all, on a withdrawal), never `addFundsUrl`.
 - Pools on another network: for USDC, keep the deposit's `chainId` on the network that holds the unallocated funds; never send them to Deposit on the pools' network to avoid bridging. Give `addFundsUrl` only when no network holds enough. For another asset a move between networks is not confirmed: offer pools on the network that holds it, or ask.
-- Redeem: movements [{ kind: 'withdrawal', asset, chainId, amount, counterparty: { type: 'uninvested' } }] with `weights: null`. With no `pools` (the default) the amount comes out of every pool of the strategy in proportion to what each holds, on every network and in every token, and lands as `asset` on `chainId`; the strategy keeps its proportions. Add `pools: [poolSlug]` only when the person names pools: then only those pools pay, and the proportions change. The person sees a Redeem.
+- Redeem: movements [{ kind: 'withdrawal', asset, chainId, amount, counterparty: { type: 'uninvested' } }] with `weights: null`. With no `pools` it comes out of every pool in proportion to what each holds, on every network and in every token, and lands as `asset` on `chainId`; the strategy keeps its proportions. Add `pools: [poolSlug]` only when the person names pools: only those pools pay, into their own token (leave `asset` out), and the proportions change. The person sees a Redeem.
 - Withdraw: a withdrawal with counterparty { type: 'wallet', address: null } (their signing wallet); never on a deposit movement. If they ask to send it to another address, say Brava can only withdraw to their signing wallet and write nothing until they agree to that.
 - Transfer: one withdrawal with counterparty { type: 'strategy', strategyId }, no `chainId`; the write makes both halves; for everything, amount all.
 - Cancel a pending redemption request: `withdrawalCancels: [{ requestKey }]` (the `id` of a `brava_activity` row with `cancellable: true`), on the strategy that made it. The shares return in the same signature, so the same write may redeem from or reweight that pool.
@@ -82,6 +84,17 @@ Use brava_feedback when the person asks to report something or save an eval case
 - Weights: `allocationPct.openChange` is an open change's weights, `allocationPct.today` is each pool's share of today's balance. Say which one you mean, in plain words (not the field names). A built or being-signed change's weights are not in `allocationPct.openChange`: read `brava_account` with include changes.
 - Once a change is done, no weights are saved: the strategy follows what it holds. After a full exit from one pool, the other pools stay at their new shares, and the next Allocate without weights follows those shares. Never say old weights still apply; to go back to them, write a change with those weights.
 - `allocationSource: old_plan` means older versions of Brava saved a plan for this strategy: it is not an open change and Brava does not follow it, so `allocationPct.openChange` is null; say so.
+
+## Docs and help
+
+Cite these by address, never from memory, for audits, security and custody, or emergency access.
+
+- [Docs home](https://docs.brava.finance/)
+- [AI agents and access levels](https://docs.brava.finance/platform/ai-agents)
+- [Audits](https://docs.brava.finance/technical/audits)
+- [Security and custody](https://docs.brava.finance/technical/technical-architecture/security-and-authentication)
+- [Emergency access](https://docs.brava.finance/resources/emergency-access)
+- [Setup guides for AI apps](https://github.com/brava-finance/brava-agents)
 
 ## Reference files
 
