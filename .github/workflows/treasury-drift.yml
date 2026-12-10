@@ -1,0 +1,36 @@
+name: Treasury CLI check
+
+# treasury/brava-treasury.mjs is a generated copy of the brava-treasury CLI, built in Brava's private
+# monorepo (packages/treasury). This check fails when the file was edited by hand (its body no longer
+# matches the SHA-256 in its header) or cannot run `doctor` with Node alone.
+# Fix it by syncing from the monorepo (`pnpm --filter @brava/treasury sync:public <this repo>`),
+# never by editing the copy. The monorepo's own workflow compares this copy with its build.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '29 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        # 20 is the oldest Node the CLI supports (its doctor reports older ones as unsupported).
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Check treasury/brava-treasury.mjs
+        run: node scripts/check-treasury.mjs

@@ -127,6 +127,18 @@ Each plugin adds the server at `https://mcp.brava.finance`. Sign in with OAuth t
 
 [`skills/brava/`](skills/brava/SKILL.md) teaches an agent how to read Brava's answers, which tool to use for which question, and how to write a change for you to sign. Its source lives in the Brava MCP server, which also serves it at <https://mcp.brava.finance/mcp/skills/manifest.json>. The copy here is generated: see [skills/README.md](skills/README.md).
 
+## The treasury CLI
+
+[`treasury/brava-treasury.mjs`](treasury/brava-treasury.mjs) is `brava-treasury`, the command-line tool the Brava Treasury Team's bots use to compute every number: files in, one JSON object out, no network. It is one file that needs only Node 20 or later, nothing to install:
+
+```bash
+node brava-treasury.mjs doctor
+```
+
+`doctor` prints the tool's version, the Node version and which of the routine's files are in the folder. The other commands are not built yet and answer `NOT_IMPLEMENTED`.
+
+The CLI is written and tested in Brava's private monorepo. The copy here is generated, never edited by hand: its header carries the SHA-256 of its body, and the **Treasury CLI check** workflow (`scripts/check-treasury.mjs`) fails when the two differ or `doctor` does not run. A workflow in the monorepo compares this copy with its own build.
+
 ## Publishing a release
 
 The MCP Registry entry is published from this repository by GitHub Actions, never by hand.
@@ -149,7 +161,9 @@ The registry accepts `io.github.brava-finance/*` only from this organisation: fr
 | `gemini-extension.json` | The Gemini CLI extension |
 | `skills/brava/` | The `brava` skill, generated from the server |
 | `scripts/sync-skill.mjs` | Regenerates `skills/brava/`, or checks it against the server |
-| `.github/workflows/` | The skill drift check, the listing check and the MCP Registry publishing workflow |
+| `treasury/brava-treasury.mjs` | The `brava-treasury` CLI, generated from the monorepo |
+| `scripts/check-treasury.mjs` | Checks the CLI's header hash and that `doctor` runs |
+| `.github/workflows/` | The skill drift check, the treasury CLI check, the listing check and the MCP Registry publishing workflow |
 | `listing/` | The listing kit: the copy, the xAI and OpenAI forms, and a check of every field's length |
 | `assets/` | The logo |
 
