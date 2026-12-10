@@ -4,7 +4,7 @@
 
 Brava is a DeFi app for yield on stablecoins. Each workspace keeps its money in its own onchain account, owned by your wallet; its strategies spread that money across pools on Ethereum, Base and Arbitrum.
 
-The Brava MCP server lets an AI agent (Claude, ChatGPT, Cursor, Codex, Grok Bot and others) read your workspaces, balances, pools and history, and write a change for you: an Allocate, a Redeem, a Withdraw, a Transfer or a Rebalance. The agent gives you a link. You open it in the app at <https://app.brava.finance>, review the change and sign it with your own wallet. Nothing moves until you sign.
+The Brava MCP server lets an AI agent (Claude, ChatGPT, Cursor, Codex, Grok Bot and others) read your workspaces, balances, pools and history, and write a change for you: an Allocate, a Redeem, a Withdraw, a Transfer or a Rebalance. The agent gives you a link. You open it in the app at <https://app.brava.finance/?utm_source=github&utm_medium=mcp-listing>, review the change and sign it with your own wallet. Nothing moves until you sign.
 
 This repository holds the connector, the `brava` skill and the plugin files for the agent apps and directories that list MCP servers. It contains no server code.
 
@@ -20,7 +20,7 @@ Give your AI app this address, not the address of a web page about Brava.
 
 **Sign in.** Most apps sign in with OAuth: your app opens a Brava page in your browser and you click Allow. Nothing to copy, nothing to store.
 
-**Or use a key.** If your app cannot sign in with OAuth, create a personal key at <https://app.brava.finance/account/ai-agents/connect> and send it in the `X-Api-Key` header. The key's secret is shown once: save it in your app's settings, and never paste it into a chat.
+**Or use a key.** If your app cannot sign in with OAuth, create a personal key at <https://app.brava.finance/account/ai-agents/connect?utm_source=github&utm_medium=mcp-listing> and send it in the `X-Api-Key` header. The key's secret is shown once: save it in your app's settings, and never paste it into a chat.
 
 **Check the connection.** Ask your agent to call `brava_account` with `depth: 0`. It answers who you are signed in as and how this connection signs in, and reads no workspace or balance data.
 
@@ -86,7 +86,7 @@ If LM Studio can't sign in, use a key.
 
 1. Open [lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D](lmstudio://add_mcp?name=brava&config=eyJ1cmwiOiJodHRwczovL21jcC5icmF2YS5maW5hbmNlIn0%3D) to add Brava to LM Studio, or add it to LM Studio's `mcp.json`: `{"mcpServers":{"brava":{"url":"https://mcp.brava.finance"}}}`.
 2. When Brava asks you to sign in, click Allow.
-3. If LM Studio can't sign in, use a key: create one at [https://app.brava.finance/account/ai-agents/connect](https://app.brava.finance/account/ai-agents/connect) and send it in the X-Api-Key header.
+3. If LM Studio can't sign in, use a key: create one at [https://app.brava.finance/account/ai-agents/connect?utm_source=github&utm_medium=mcp-listing](https://app.brava.finance/account/ai-agents/connect?utm_source=github&utm_medium=mcp-listing) and send it in the X-Api-Key header.
 
 ### Goose
 
@@ -104,7 +104,7 @@ If your app can't sign in, use a key.
 
 1. Copy the address and add it to your AI app as a new connection. The address is `https://mcp.brava.finance`.
 2. Choose to sign in. When Brava asks, click Allow.
-3. If your app can't sign in, use a key: create one at [https://app.brava.finance/account/ai-agents/connect](https://app.brava.finance/account/ai-agents/connect), add Brava with the address, and send your key in the X-Api-Key header.
+3. If your app can't sign in, use a key: create one at [https://app.brava.finance/account/ai-agents/connect?utm_source=github&utm_medium=mcp-listing](https://app.brava.finance/account/ai-agents/connect?utm_source=github&utm_medium=mcp-listing), add Brava with the address, and send your key in the X-Api-Key header.
 
 ### Let your agent install Brava
 
