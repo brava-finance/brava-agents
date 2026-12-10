@@ -111,11 +111,61 @@ for (const file of ['listing/xai.md', 'listing/openai.md']) {
 }
 
 // Everything a directory or a reader of this public repository sees.
-for (const file of ['README.md', 'llms-install.md', 'assets/README.md', 'listing/README.md', 'listing/copy.md',
-  'listing/xai.md', 'listing/openai.md', 'server.json', 'gemini-extension.json', '.claude-plugin/plugin.json',
-  '.claude-plugin/marketplace.json', '.cursor-plugin/plugin.json']) {
+const PUBLIC = ['README.md', 'llms-install.md', 'assets/README.md', 'listing/README.md', 'listing/sources.md',
+  'listing/copy.md', 'listing/xai.md', 'listing/openai.md', 'server.json', 'gemini-extension.json',
+  '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json', '.cursor-plugin/plugin.json'];
+for (const file of PUBLIC) {
   const match = read(file).match(PRIVATE);
   if (match) fail(`${file}: contains a private word (${match[0]})`);
+}
+
+// Every link to the Brava website or app says which directory sent the visitor (listing/sources.md).
+const SOURCES_TABLE = /<!-- sources:start -->\n([\s\S]*?)\n<!-- sources:end -->/;
+const MEDIUM = 'mcp-listing';
+const PLACEHOLDER = '<source>';
+const PLACEHOLDER_TOKEN = 'SOURCE-PLACEHOLDER';
+const sourcesTable = read('listing/sources.md').match(SOURCES_TABLE);
+if (!sourcesTable) fail('listing/sources.md: the sources table is missing its start or end marker');
+const sources = new Set();
+const sourceOfFile = new Map();
+for (const row of (sourcesTable?.[1] ?? '').split('\n').slice(2)) {
+  const cells = row.split('|').slice(1, -1).map((cell) => cell.trim());
+  const source = cells[1]?.match(/^`([a-z0-9-]+)`$/)?.[1];
+  if (cells.length !== 3 || !source) {
+    fail(`listing/sources.md: a row is not "| Directory | \`source\` | Files |": ${row}`);
+    continue;
+  }
+  if (sources.has(source)) fail(`listing/sources.md: source "${source}" appears twice`);
+  sources.add(source);
+  for (const file of cells[2].matchAll(/`([^`]+)`/g)) {
+    if (sourceOfFile.has(file[1])) fail(`listing/sources.md: ${file[1]} is in two rows`);
+    if (!PUBLIC.includes(file[1])) fail(`listing/sources.md: ${file[1]} is not a public file the check reads`);
+    sourceOfFile.set(file[1], source);
+  }
+}
+// A Brava web address in any public file; the domain must not run on into another one (brava.finance.example).
+// Any host on brava.finance in any letter case, except the MCP server itself (its address stays untagged).
+const BRAVA_LINK = /https?:\/\/(?!mcp\.)(?:[a-z0-9-]+\.)*brava\.finance(?![\w.-]*\w)[^\s)"'<>`\]]*/gi;
+const UNTAGGED = /^https?:\/\/[^/]+\/(?:legal\/|contact\/?(?:[?#]|$))/i;
+for (const file of PUBLIC) {
+  // copy.md and sources.md write the placeholder, whose angle brackets end a link everywhere else.
+  const usesPlaceholder = file === 'listing/copy.md' || file === 'listing/sources.md';
+  const text = usesPlaceholder ? read(file).replaceAll(PLACEHOLDER, PLACEHOLDER_TOKEN) : read(file);
+  for (const [link] of text.matchAll(BRAVA_LINK)) {
+    const address = link.replaceAll('&amp;', '&').replace(/[.,;:!?*_]+$/, '');
+    if (UNTAGGED.test(address)) continue;
+    const query = new URLSearchParams(address.split('#')[0].split('?')[1] ?? '');
+    const source = query.get('utm_source')?.replace(PLACEHOLDER_TOKEN, PLACEHOLDER) ?? null;
+    // A file with no row in the table cannot say which directory shows it, so it carries no tagged link.
+    const expected = usesPlaceholder ? PLACEHOLDER : sourceOfFile.get(file);
+    if (expected === undefined) {
+      fail(`${file}: ${address} is a Brava link, but listing/sources.md gives this file no source`);
+      continue;
+    }
+    if (query.get('utm_medium') !== MEDIUM) fail(`${file}: ${address} has no utm_medium=${MEDIUM}`);
+    if (source === null) fail(`${file}: ${address} has no utm_source`);
+    else if (source !== expected) fail(`${file}: ${address} says utm_source=${source}, this file's source is ${expected}`);
+  }
 }
 
 for (const file of ['assets/brava-logo.svg', 'assets/brava-mark.svg', 'assets/brava-logo-400.png', 'assets/brava-logo-512.png']) {

@@ -3,7 +3,7 @@
   "description": "The Brava MCP connector and the brava skill for Claude Code.",
   "owner": {
     "name": "Brava",
-    "url": "https://brava.finance"
+    "url": "https://brava.finance/?utm_source=claude-plugin&utm_medium=mcp-listing"
   },
   "plugins": [
     {
