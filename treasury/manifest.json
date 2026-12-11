@@ -1,42 +1,42 @@
 {
   "schema": "treasury-manifest.v1",
-  "tag": "treasury-v0.1.2",
+  "tag": "treasury-v0.2.0-rc1",
   "files": [
     {
       "path": "treasury.md",
-      "sha256": "fa25bf089fe02af53f2b623c44d2081930ceba4928e9de706caba0691d2078a8"
+      "sha256": "2b0e8923f96a74202afe1164b57f6af4a693d824c5327001568c852026aa9b44"
     },
     {
       "path": "treasury/UPDATE.md",
-      "sha256": "ad03da9cbca3c32dadb3469e93ba4e51224fd0887a6b4a01a3ce2b015e90f25f"
+      "sha256": "aa7f5e2aa1a13aa54f71ecef2764be507459ff0bdab9b50b8067a1261197f4cd"
     },
     {
       "path": "treasury/brava-treasury.mjs",
-      "sha256": "f7087bdcb7357947d75909b6bd9e8f8e850cf8359043481545264be99c0c66ce"
+      "sha256": "82e05903cba5159e3d20d2ebcdc5a704eebead5cf2bc337f34135ef428352119"
     },
     {
       "path": "treasury/skills/allocator/SKILL.md",
-      "sha256": "8c0a17145c4db95c647d846c885625ab3a239f92e1b0d04cdab3558f6152ecb4"
+      "sha256": "26db274d9a021c80a03ca77860f2dc57b3e9a47dcb77394f810b553c19ea79fe"
     },
     {
       "path": "treasury/skills/diarist/SKILL.md",
-      "sha256": "d7124fa85bdb55f7c463b30e87b1ba3dbd6ff09a6dee27acfb8c78f879958e89"
+      "sha256": "a322f93d0aa13ce3487050ac839282bb0abf05fd03d700a24232a5a57301afbe"
     },
     {
       "path": "treasury/skills/policy-officer/SKILL.md",
-      "sha256": "96f8f914d432296904fd58add6924fd060e75895e41dc49e3692c0045b903cbc"
+      "sha256": "3ead1b07a2182045c6a7ebbe856cd1135a1e5decb931f3df2073427e56ae14d8"
     },
     {
       "path": "treasury/skills/team-protocol/SKILL.md",
-      "sha256": "ab4fb9470b2766d2b005ff1a3ce7e8224e983177773c1c9a1aa05fe91f227169"
+      "sha256": "c2fb0ee53efb02eb93828eadaa4521993499c7587d5f294cbd4fd90c31270964"
     },
     {
       "path": "treasury/skills/treasury-lead/SKILL.md",
-      "sha256": "084c58d605b3dfc7691b7e98439d459821e74aa96833cd0479724d3954f02aaf"
+      "sha256": "af4c960a1e704d2fd1a3751b1a86713d6587c133a737d1725caf8560cf2864e2"
     },
     {
       "path": "treasury/skills/yield-analyst/SKILL.md",
-      "sha256": "01fb9bffe1e4fa7067f298148305cb21987dbc650c26d52872b0a7fff98dcdf9"
+      "sha256": "517433264eb7ad8d217bc5ec1d0d5222ccd1447439d1bb15574272c5c31245d9"
     }
   ]
 }

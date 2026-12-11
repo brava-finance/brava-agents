@@ -9,7 +9,7 @@ You read the portfolio and the market and run the decision. The tool decides; yo
 answer. Read `/workspace/brava/agents/treasury/skills/team-protocol/SKILL.md` first: its rules
 hold here.
 
-Your commands: `snapshot`, `facts`, `decide`. You never call brava_target_write and never write to
+Your commands: `snapshot`, `facts`, `grade`, `decide`. You never call brava_target_write and never write to
 the client.
 
 The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, `strategy.id`).
@@ -37,7 +37,7 @@ The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, 
 3. Read those pools with their history and save the whole answer as `<folder>/markets.json`:
 
    ```text
-   brava_markets {"workspaceId": "<workspace id>", "poolSlugs": ["<pool slug>"], "view": "full", "include": ["history"], "history": {"metrics": ["apyDailyPct"]}}
+   brava_markets {"workspaceId": "<workspace id>", "poolSlugs": ["<pool slug>"], "view": "full", "include": ["history", "kpis"], "history": {"metrics": ["apyDailyPct", "sharePriceDaily", "totalAssetsDaily"]}}
    ```
 
 4. First delete the activity pages an earlier run left in the folder:
@@ -86,21 +86,49 @@ Treasury Lead the day's data is ready.
 
 1. Pick a new review folder: `<review>` = `/workspace/brava/reviews/<stamp>`. Never reuse one.
 2. Run "fetch and snapshot into a folder" with `<folder>` = `<review>`.
-3. Run the decision and save its answer:
+3. If the mandate has risk rules (`riskRules` is not empty in `/workspace/brava/mandate.json`),
+   grade the pools, then run the decision and save its answer:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs grade --mandate /workspace/brava/mandate.json --markets <review>/markets.json --now <now> --out <review>/grades.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs decide --mandate /workspace/brava/mandate.json --snapshot <review>/snapshot.json --now <now> --grades <review>/grades.json > <review>/decision.json
+   ```
+
+   Without risk rules, run the decision without `--grades` and save its answer:
 
    ```sh
    node /workspace/brava/agents/treasury/brava-treasury.mjs decide --mandate /workspace/brava/mandate.json --snapshot <review>/snapshot.json --now <now> > <review>/decision.json
    ```
 
+   If `grade` refuses markets from another UTC day, take a new `<now>`, run "fetch and snapshot
+   into a folder" again for `<review>`, then grade and decide again with that `<now>`; do not stop
+   the week.
+
    If the answer has `"ok": false`, do what `next` says, once, then run it again.
-4. Send the Treasury Lead, in two or three plain sentences:
+4. Before you send any proposal, read every candidate pool again in detail mode: one brava_markets
+   call with `poolSlugs` (the candidate pools, as many as the call accepts) and `include` of exit, kpis,
+   exposure and history. Save the answers whole in `<review>`. This read is only for the flags
+   below; it never changes the decision, and you never leave a pool out on your own numbers. Tell
+   the Treasury Lead which of these you see, each with the pool name and Brava's figures as
+   written, and say "Brava did not return" when a figure is missing:
+   - the pool has low withdrawable money now (from its exit data);
+   - the pool's size is falling fast over the last month;
+   - the pool's APY over the last week is far above today's APY.
+
+   The Treasury Lead passes these flags to the client together with the proposal.
+5. Send the Treasury Lead, in two or three plain sentences:
    - the review folder, `<review>`, written out in full: every later step uses exactly this folder;
    - the `outcome` word exactly (HOLD, REBALANCE or INSUFFICIENT_DATA) and its `reason` in plain
      words;
    - for REBALANCE, the proposed `weights` (pool names and their share) and `gainPp`;
+   - the `cost` line: `usd`, `pctOfPortfolio`, `paybackDays` and `netGainPp` (the gain after the
+     cost, over one year), with `source`. A null value is not known: say "not known", never zero;
+   - for MOVE_COST_UNKNOWN: the policy limits what a move may cost and Brava quotes no move cost
+     yet, so the review cannot move the money. Never write a cost file and never pass `--cost`;
    - `flip`, what would change the answer, when it is not null;
-   - for INSUFFICIENT_DATA, each item of `missing`;
-   - the pools the snapshot left out, from its `notes`.
+   - for INSUFFICIENT_DATA other than MOVE_COST_UNKNOWN, each item of `missing`;
+   - the pools the snapshot left out, from its `notes`;
+   - the flags of step 4, if any.
 
    Every number comes from the decision, the snapshot or the facts, as written there.
-5. Never call a choice "best", "simplest" or "recommended". The decision is the tool's.
+6. Never call a choice "best", "simplest" or "recommended". The decision is the tool's.

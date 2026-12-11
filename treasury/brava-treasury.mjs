@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.1.2. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:f46d71291c0050f45903193bbcc61727e623abf264c136f2a2585f41f266fee4
+// brava-treasury 0.2.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:5638ff416f6666e8d1bbcaa18e5ed9f6f6de7db895fdecbc14829f93a8982fcf
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4054,11 +4054,15 @@ var folderPath = external_exports.string().min(1).describe("A path to a folder."
 var RFC3339_ZONE = /(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 var isoTime = external_exports.string().datetime({ offset: true }).regex(RFC3339_ZONE, "The zone must be Z or +hh:mm / -hh:mm.").describe("An ISO 8601 time with a zone, such as 2026-12-15T11:00:00Z.");
 var numberTextOrNull = external_exports.union([external_exports.number(), external_exports.string(), external_exports.null()]);
-function inputContract(id, shape) {
-  return external_exports.object({ schema: external_exports.literal(`${id}.input.v1`), ...shape }).strict().describe(`The input of the ${id} command (its flags).`);
+function inputContract(id, shape, version = 1) {
+  return external_exports.object({ schema: external_exports.literal(`${id}.input.v${String(version)}`), ...shape }).strict().describe(`The input of the ${id} command (its flags).`);
 }
-function outputContract(id, shape) {
-  return external_exports.object({ schema: external_exports.literal(`${id}.output.v1`), ok: external_exports.literal(true), ...shape }).strict().describe(`The answer of the ${id} command.`);
+function outputContract(id, shape, version = 1) {
+  return external_exports.object({
+    schema: external_exports.literal(`${id}.output.v${String(version)}`),
+    ok: external_exports.literal(true),
+    ...shape
+  }).strict().describe(`The answer of the ${id} command.`);
 }
 var anyObject = external_exports.record(external_exports.string(), external_exports.unknown());
 function contractFields(contract) {
@@ -4070,7 +4074,14 @@ function contractFields(contract) {
 }
 
 // src/contracts/decision.ts
-var complyInput = inputContract("comply", { mandate: filePath, snapshot: filePath });
+var grades = filePath.optional().describe(
+  "A path to a file: the grade answer for this mandate, made today. Required when the mandate has risk rules."
+);
+var complyInput = inputContract("comply", {
+  mandate: filePath,
+  snapshot: filePath,
+  grades
+});
 var complyOutput = outputContract("comply", {
   pass: external_exports.boolean(),
   rules: external_exports.array(
@@ -4085,20 +4096,68 @@ var complyOutput = outputContract("comply", {
 var decideInput = inputContract("decide", {
   mandate: filePath,
   snapshot: filePath,
+  grades,
   now: isoTime
 });
-var decideOutput = outputContract("decide", {
+var decisionWeights = external_exports.array(external_exports.object({ pool: external_exports.string(), pct: external_exports.number() }).strict());
+var decideFields = {
   outcome: external_exports.enum(["HOLD", "REBALANCE", "INSUFFICIENT_DATA"]),
   reason: external_exports.string().regex(/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/).describe("A code in capitals with underscores, such as LIMIT_BREACH."),
-  weights: external_exports.array(external_exports.object({ pool: external_exports.string(), pct: external_exports.number() }).strict()),
-  gainPp: external_exports.number().nullable(),
+  weights: decisionWeights,
+  gainPp: external_exports.number().nullable()
+};
+var decideOutput = outputContract("decide", {
+  ...decideFields,
   flip: external_exports.string().nullable(),
   missing: external_exports.array(external_exports.string())
 });
+var decideInputV2 = inputContract(
+  "decide",
+  {
+    mandate: filePath,
+    snapshot: filePath,
+    grades,
+    now: isoTime,
+    cost: filePath.optional().describe("A path to a file: a move-cost.v1 quote for the move. Brava quotes none yet.")
+  },
+  2
+);
+var costLine = external_exports.object({
+  usd: external_exports.number().nullable().describe("The one-off cost of the move in US dollars, as quoted."),
+  pctOfPortfolio: external_exports.number().nullable().describe("The cost as a share of the portfolio, in %."),
+  paybackDays: external_exports.number().int().nullable().describe("Whole days until the extra yield pays the cost back, rounded up."),
+  netGainPp: external_exports.number().nullable().describe("The yield gain minus the cost share: the effect on the first year, in points."),
+  source: external_exports.string().nullable().describe("Who quoted the cost.")
+}).strict();
+var decideOutputV2 = outputContract(
+  "decide",
+  {
+    ...decideFields,
+    weights: decisionWeights.describe(
+      "REBALANCE: the target. HOLD: the holdings. MOVE_COST_UNKNOWN: the move to price. Otherwise empty."
+    ),
+    cost: costLine,
+    flip: external_exports.string().nullable(),
+    missing: external_exports.array(external_exports.string())
+  },
+  2
+);
+var decideOutputAnyVersion = decideOutputV2.or(decideOutput);
+var moveCostV1 = external_exports.object({
+  schema: external_exports.literal("move-cost.v1"),
+  weights: external_exports.array(
+    external_exports.object({ pool: external_exports.string().min(1), pct: external_exports.number().finite().min(0).max(100) }).strict()
+  ).min(1).refine((list) => new Set(list.map((w) => w.pool)).size === list.length, {
+    message: "a pool id repeats"
+  }).describe("The target weights this cost prices; decide uses it only for exactly these."),
+  costUsd: external_exports.number().finite().min(0).describe("The one-off cost of the move in US dollars."),
+  source: external_exports.string().min(1).describe("Who quoted the cost.")
+}).strict().describe("A quote of what one move costs. Brava quotes none yet; a bot never writes one.");
 var policyCheckInput = inputContract("policy-check", {
   mandate: filePath,
   snapshot: filePath,
-  proposal: filePath
+  proposal: filePath,
+  grades
 });
 var policyCheckOutput = outputContract("policy-check", {
   pass: external_exports.boolean(),
@@ -4157,6 +4216,7 @@ var verifyChangeOutput = outputContract("verify-change", {
   path: ["match"]
 });
 var proposalFile = external_exports.union([
+  decideOutputV2,
   decideOutput,
   external_exports.object({ weights: decideOutput.shape.weights }).strict()
 ]);
@@ -4222,13 +4282,44 @@ var journalAppendOutput = outputContract("journal-append", {
   written: filePath.describe("The journal file the entry was written to.")
 });
 
+// src/contracts/mandate-profiles.ts
+var mandateProfile = external_exports.object({
+  name: external_exports.string().min(1),
+  label: external_exports.string().min(1),
+  fields: external_exports.record(external_exports.string().min(1), external_exports.unknown())
+}).strict();
+var mandateProfilesV1 = external_exports.object({
+  schema: external_exports.literal("mandate-profiles.v1"),
+  status: external_exports.enum(["placeholder", "approved"]),
+  notice: external_exports.string().min(1),
+  profiles: external_exports.array(mandateProfile).min(1)
+}).strict();
+
 // src/contracts/mandate.ts
-var mandateCheckInput = inputContract("mandate-check", { mandate: filePath });
+var mandateCheckInput = inputContract("mandate-check", {
+  mandate: filePath,
+  // BRV-3128, added in place (exception 5): a saved brava_markets answer for the feasibility check.
+  markets: filePath.describe("A saved brava_markets answer (markets.json).").optional()
+});
+var mandateFeasibility = external_exports.object({
+  placed: external_exports.boolean(),
+  eligiblePools: external_exports.number().int().min(0),
+  blocking: external_exports.array(
+    external_exports.object({
+      field: external_exports.string(),
+      key: external_exports.string().nullable(),
+      value: external_exports.number(),
+      wouldWork: external_exports.number().nullable()
+    }).strict()
+  )
+}).strict();
 var mandateCheckOutput = outputContract("mandate-check", {
   valid: external_exports.boolean(),
   problems: external_exports.array(
     external_exports.object({ field: external_exports.string(), code: external_exports.string(), message: external_exports.string() }).strict()
-  )
+  ),
+  // BRV-3128, added in place (exception 5): only with --markets, when the fields make a policy.
+  feasibility: mandateFeasibility.optional()
 });
 var mandateNextInput = inputContract("mandate-next", {
   state: filePath.describe("The interview state file.")
@@ -4238,6 +4329,12 @@ var mandateNextOutput = outputContract("mandate-next", {
   questions: external_exports.array(
     external_exports.object({ field: external_exports.string(), question: external_exports.string(), explanation: external_exports.string() }).strict()
   )
+});
+var mandateProfilesInput = inputContract("mandate-profiles", {});
+var mandateProfilesOutput = outputContract("mandate-profiles", {
+  status: external_exports.enum(["placeholder", "approved"]),
+  notice: external_exports.string(),
+  profiles: external_exports.array(mandateProfile)
 });
 var mandateRenderInput = inputContract("mandate-render", { mandate: filePath });
 var mandateRenderOutput = outputContract("mandate-render", { text: external_exports.string() });
@@ -4293,6 +4390,136 @@ var mandateChangesV1 = external_exports.object({
   confirmation: external_exports.object({ by: external_exports.string().min(1), words: external_exports.string().min(1) }).strict().optional().describe("The client\u2019s confirmation. Without it the new version is a draft.")
 }).strict().describe("One change to the mandate. Exactly one of set, restore or interview.");
 
+// src/core/round.ts
+function round(value, decimals) {
+  const abs2 = Math.abs(value);
+  const sign = value < 0 ? -1 : 1;
+  const text2 = String(abs2);
+  const scaled = text2.includes("e") ? Number((abs2 * 10 ** decimals).toPrecision(15)) : Number(`${text2}e${decimals}`);
+  if (scaled >= Number.MAX_SAFE_INTEGER) {
+    return value;
+  }
+  const shiftedBack = text2.includes("e") ? Math.round(scaled) / 10 ** decimals : Number(`${Math.round(scaled)}e-${decimals}`);
+  const rounded = shiftedBack * sign;
+  return rounded === 0 ? 0 : rounded;
+}
+
+// src/core/pools-in-play.ts
+var MAX_POOL_REPORTS = 8;
+var IN_PLAY_KINDS = [
+  "held",
+  "held-no-change",
+  "held-increase",
+  "held-reduce",
+  "held-exit",
+  "proposed-new"
+];
+var IN_PLAY_WORDS = {
+  held: "Held",
+  "held-no-change": "Held, no change proposed",
+  "held-increase": "Held, proposed to increase",
+  "held-reduce": "Held, proposed to reduce",
+  "held-exit": "Held, proposed to exit",
+  "proposed-new": "Proposed, new"
+};
+function reviewedHoldings(snapshot) {
+  const strategy = snapshot.portfolio.strategy;
+  return strategy === void 0 ? { holdings: snapshot.portfolio.holdings, source: "snapshot.portfolio.holdings" } : { holdings: strategy.holdings, source: "snapshot.portfolio.strategy.holdings" };
+}
+function heldKind(nowPct, afterPct) {
+  if (afterPct === null) {
+    return "held";
+  }
+  if (round(afterPct, 2) === round(nowPct, 2)) {
+    return "held-no-change";
+  }
+  if (afterPct === 0) {
+    return "held-exit";
+  }
+  return afterPct > nowPct ? "held-increase" : "held-reduce";
+}
+function inPlayRows(input) {
+  const rebalance = input.outcome === "REBALANCE";
+  const held = /* @__PURE__ */ new Map();
+  for (const row of input.holdings) {
+    if (!held.has(row.pool)) {
+      held.set(row.pool, row);
+    }
+  }
+  const after = new Map(input.weights.map((weight) => [weight.pool, weight.pct]));
+  const pools = new Set(held.keys());
+  if (rebalance) {
+    for (const weight of input.weights) {
+      if (weight.pct > 0) {
+        pools.add(weight.pool);
+      }
+    }
+  }
+  return [...pools].map((pool) => {
+    const now = held.get(pool);
+    const nowPct = now?.pct ?? 0;
+    const afterPct = rebalance ? after.get(pool) ?? 0 : null;
+    return {
+      pool,
+      inPlay: now === void 0 ? "proposed-new" : heldKind(nowPct, afterPct),
+      nowPct,
+      nowUsd: now?.usd ?? 0,
+      afterPct,
+      // Rounded to 2 decimals, as shares are shown: float noise (30.2 to 40.2 is 10.000000000000004)
+      // must not decide a tie the reader sees as equal.
+      change: round(Math.abs((afterPct ?? nowPct) - nowPct), 2)
+    };
+  });
+}
+function byOrder(a, b) {
+  if (a.change !== b.change) {
+    return b.change - a.change;
+  }
+  if (a.nowPct !== b.nowPct) {
+    return b.nowPct - a.nowPct;
+  }
+  if (a.pool === b.pool) {
+    return 0;
+  }
+  return a.pool < b.pool ? -1 : 1;
+}
+function cleanFileName(pool) {
+  const clean2 = pool.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^\./, "-");
+  return clean2 === "" ? "-" : clean2;
+}
+function fileNames(pools) {
+  const seen = /* @__PURE__ */ new Map();
+  const used = /* @__PURE__ */ new Set();
+  return pools.map((pool) => {
+    const base = cleanFileName(pool);
+    let count = (seen.get(base) ?? 0) + 1;
+    let name = count === 1 ? base : `${base}-${count}`;
+    while (used.has(name)) {
+      count += 1;
+      name = `${base}-${count}`;
+    }
+    seen.set(base, count);
+    used.add(name);
+    return name;
+  });
+}
+function poolsInPlay(input) {
+  const rows = inPlayRows(input).sort(byOrder);
+  const kept = rows.slice(0, MAX_POOL_REPORTS);
+  const names = fileNames(kept.map((row) => row.pool));
+  return {
+    reports: kept.map((row, index) => ({
+      pool: row.pool,
+      inPlay: row.inPlay,
+      nowPct: row.nowPct,
+      nowUsd: row.nowUsd,
+      afterPct: row.afterPct,
+      fileName: names[index] ?? cleanFileName(row.pool)
+    })),
+    omitted: rows.slice(MAX_POOL_REPORTS).map((row) => row.pool)
+  };
+}
+
 // src/contracts/report.ts
 var specName = external_exports.string().min(1).describe("The name of a report spec.");
 var reportCheckInput = inputContract("report-check", {
@@ -4315,6 +4542,202 @@ var reportRenderInput = inputContract("report-render", {
 var reportRenderOutput = outputContract("report-render", {
   text: external_exports.string(),
   fallbacks: external_exports.array(external_exports.object({ section: external_exports.string(), reason: external_exports.string() }).strict())
+});
+var reportWeeklyInput = inputContract("report-weekly", {
+  snapshot: filePath.describe("A path to a file: the review's saved snapshot answer."),
+  decision: filePath.describe("A path to a file: the review's saved decide answer."),
+  mandate: filePath.describe("A path to a file: the active policy (the mandate)."),
+  journal: filePath.describe("A path to a file: the team's journal, one JSON object per line."),
+  now: isoTime,
+  outDir: folderPath.describe(
+    "The folder the report is written to: weekly.pdf, weekly.md, facts.json."
+  ),
+  draft: filePath.optional().describe(
+    "A path to a file: the Diarist's text (a header, a Summary: line, a Rationale: line)."
+  ),
+  // The review's grade answer, as comply reads it: without it a policy with risk rules is not checked.
+  grades
+});
+var reportWeeklyOutput = outputContract("report-weekly", {
+  verdict: external_exports.enum(["HOLD", "REBALANCE", "INSUFFICIENT_DATA"]),
+  files: external_exports.object({ pdf: external_exports.string(), markdown: external_exports.string(), facts: external_exports.string() }).strict().describe("The paths written: <outDir>/weekly.pdf, <outDir>/weekly.md, <outDir>/facts.json."),
+  pages: external_exports.number().int().positive(),
+  fallbacks: external_exports.array(external_exports.object({ section: external_exports.string(), reason: external_exports.string() }).strict())
+});
+var reportPoolInput = inputContract("report-pool", {
+  snapshot: filePath.describe("A path to a file: the review's saved snapshot answer."),
+  decision: filePath.describe("A path to a file: the review's saved decide answer."),
+  mandate: filePath.describe("A path to a file: the active policy (the mandate)."),
+  markets: filePath.describe(
+    "A path to a file: the review's saved brava_markets answer (detail mode, with history)."
+  ),
+  now: isoTime,
+  outDir: folderPath.describe(
+    "The report folder: each pool report is written to <outDir>/pools/<file name>.pdf, .md and .facts.json."
+  ),
+  // The review's grade answer, as comply reads it: without it a policy with risk rules is not checked.
+  grades,
+  drafts: folderPath.optional().describe(
+    "A path to a folder: the Diarist's drafts, one <file name>.txt per pool (a header and a Thesis: line)."
+  )
+});
+var poolReportEntry = external_exports.object({
+  pool: external_exports.string(),
+  fileName: external_exports.string().describe("The pool id made safe as a file name, without extension."),
+  inPlay: external_exports.enum(IN_PLAY_KINDS),
+  files: external_exports.object({ pdf: external_exports.string(), markdown: external_exports.string(), facts: external_exports.string() }).strict().describe(
+    "The paths written: <outDir>/pools/<fileName>.pdf, <fileName>.md, <fileName>.facts.json."
+  ),
+  pages: external_exports.number().int().positive(),
+  fallbacks: external_exports.array(external_exports.object({ section: external_exports.string(), reason: external_exports.string() }).strict())
+}).strict();
+var reportPoolOutput = outputContract("report-pool", {
+  verdict: external_exports.enum(["HOLD", "REBALANCE", "INSUFFICIENT_DATA"]),
+  reports: external_exports.array(poolReportEntry).describe("One entry per pool report, in report order."),
+  omitted: external_exports.array(external_exports.string()).describe("The pools in play past the last report, which get no report, in the same order.")
+});
+
+// src/core/risk-rules.ts
+var RISK_RULE_IDS = [
+  "tvlUsd",
+  "ageDays",
+  "utilizationPct",
+  "sharePriceChange7dPct",
+  "aumDrawdown7dPct",
+  "apy7dPct",
+  "apySpikePp"
+];
+var UNKNOWN_DATA = ["high", "exclude"];
+var RISK_RULES = [
+  {
+    id: "tvlUsd",
+    direction: "atLeast",
+    appliesTo: "all",
+    unit: "usd",
+    min: 0,
+    whole: false,
+    label: "Pool size"
+  },
+  {
+    id: "ageDays",
+    direction: "atLeast",
+    appliesTo: "all",
+    unit: "days",
+    min: 0,
+    whole: true,
+    label: "Pool age in days (counted from when Brava started indexing the pool)"
+  },
+  {
+    id: "utilizationPct",
+    direction: "atMost",
+    appliesTo: "lending",
+    unit: "pct",
+    min: 0,
+    max: 100,
+    whole: false,
+    label: "Utilisation (lending pools)"
+  },
+  {
+    id: "sharePriceChange7dPct",
+    direction: "atLeast",
+    appliesTo: "vault",
+    unit: "pct",
+    whole: false,
+    label: "Share-price change over 7 days (vaults)"
+  },
+  {
+    id: "aumDrawdown7dPct",
+    direction: "atLeast",
+    appliesTo: "vault",
+    unit: "pct",
+    whole: false,
+    label: "Largest drop in total assets over 7 days (vaults)"
+  },
+  {
+    id: "apy7dPct",
+    direction: "atMost",
+    appliesTo: "all",
+    unit: "pct",
+    highBelow: 0,
+    whole: false,
+    label: "7-day yield"
+  },
+  {
+    id: "apySpikePp",
+    direction: "atMost",
+    appliesTo: "all",
+    unit: "pp",
+    min: 0,
+    whole: false,
+    label: "Gap between the 7-day and the 24-hour yield, in points"
+  }
+];
+function riskRule(id) {
+  return RISK_RULES.find((rule) => rule.id === id);
+}
+function ruleApplies(rule, kind) {
+  return rule.appliesTo === "all" || kind === "unknown" || rule.appliesTo === kind;
+}
+
+// src/contracts/risk.ts
+var ruleId = external_exports.enum(RISK_RULE_IDS);
+var limits = external_exports.object({ low: external_exports.number(), medium: external_exports.number() }).strict();
+var riskRulesValue = external_exports.object({
+  preset: external_exports.string().nullable(),
+  unknownData: external_exports.enum(UNKNOWN_DATA),
+  rules: external_exports.object(
+    Object.fromEntries(RISK_RULE_IDS.map((id) => [id, limits.optional()]))
+  ).strict()
+}).strict();
+var riskPresetInput = inputContract("risk-preset", {
+  name: external_exports.string().min(1).describe("The preset name, such as balanced.")
+});
+var riskPresetOutput = outputContract("risk-preset", {
+  name: external_exports.string(),
+  status: external_exports.enum(["placeholder", "approved"]),
+  note: external_exports.string(),
+  value: riskRulesValue
+});
+var gradeInput = inputContract("grade", {
+  mandate: filePath,
+  markets: filePath.describe("The saved brava_markets answer (detail mode)."),
+  now: isoTime,
+  out: filePath.optional()
+});
+var appliedRule = external_exports.object({
+  rule: ruleId,
+  value: external_exports.number().nullable(),
+  low: external_exports.number(),
+  medium: external_exports.number(),
+  result: external_exports.enum(["low", "medium", "high", "unknown"])
+}).strict();
+var gradedPool = external_exports.object({
+  pool: external_exports.string(),
+  name: external_exports.string().nullable(),
+  kind: external_exports.enum(["lending", "vault", "unknown"]),
+  grade: external_exports.enum(["low", "medium", "high", "excluded"]),
+  decidedBy: external_exports.array(ruleId),
+  rules: external_exports.array(appliedRule)
+}).strict();
+var gradeOutput = outputContract("grade", {
+  now: isoTime,
+  marketsAsOf: isoTime,
+  mandate: external_exports.object({
+    client: external_exports.string(),
+    version: external_exports.number().int().min(1),
+    status: external_exports.enum(["draft", "active", "superseded"]),
+    hash: external_exports.string()
+  }).strict(),
+  unknownData: external_exports.enum(UNKNOWN_DATA),
+  maxHighPct: external_exports.number().nullable(),
+  pools: external_exports.array(gradedPool),
+  notes: external_exports.array(
+    external_exports.object({
+      pool: external_exports.string(),
+      code: external_exports.enum(["BAD_POOL", "DUPLICATE_POOL", "NO_RULE_APPLIES"]),
+      message: external_exports.string()
+    }).strict()
+  )
 });
 
 // src/contracts/snapshot.ts
@@ -4359,6 +4782,12 @@ var snapshotOutput = outputContract("snapshot", {
       apyPct: external_exports.number().optional(),
       apy7dPct: external_exports.number().optional().describe("The 7-day yield in percent; absent when unknown (BRV-3123)."),
       tvlUsd: external_exports.number().optional(),
+      withdrawableUsd: external_exports.number().optional().describe(
+        "What can be withdrawn from the pool now, in dollars (Brava's availableLiquidityUsd); absent when unknown (BRV-3128)."
+      ),
+      apy24hPct: external_exports.number().optional().describe(
+        "Today's yield in percent (Brava's 24h window); absent when unknown (BRV-3128)."
+      ),
       curator: external_exports.string().nullable().optional().describe("The curator address; null when the pool has none; absent when unknown."),
       status: external_exports.enum(["active", "paused", "closed"]).optional().describe("Absent when unknown.")
     }).strict()
@@ -4395,6 +4824,7 @@ var teamStatusOutput = outputContract("team-status", {
 });
 
 // src/contracts/index.ts
+var versionOf = (command) => command.version ?? 1;
 var COMMANDS = [
   { id: "doctor", words: ["doctor"], input: doctorInput, output: doctorOutput },
   {
@@ -4417,6 +4847,18 @@ var COMMANDS = [
     output: reportRenderOutput
   },
   {
+    id: "report-weekly",
+    words: ["report", "weekly"],
+    input: reportWeeklyInput,
+    output: reportWeeklyOutput
+  },
+  {
+    id: "report-pool",
+    words: ["report", "pool"],
+    input: reportPoolInput,
+    output: reportPoolOutput
+  },
+  {
     id: "mandate-check",
     words: ["mandate", "check"],
     input: mandateCheckInput,
@@ -4427,6 +4869,12 @@ var COMMANDS = [
     words: ["mandate", "next"],
     input: mandateNextInput,
     output: mandateNextOutput
+  },
+  {
+    id: "mandate-profiles",
+    words: ["mandate", "profiles"],
+    input: mandateProfilesInput,
+    output: mandateProfilesOutput
   },
   {
     id: "mandate-render",
@@ -4441,7 +4889,13 @@ var COMMANDS = [
     output: mandateSetOutput
   },
   { id: "comply", words: ["comply"], input: complyInput, output: complyOutput },
-  { id: "decide", words: ["decide"], input: decideInput, output: decideOutput },
+  {
+    id: "decide",
+    words: ["decide"],
+    input: decideInputV2,
+    output: decideOutputV2,
+    version: 2
+  },
   {
     id: "policy-check",
     words: ["policy-check"],
@@ -4471,20 +4925,31 @@ var COMMANDS = [
     words: ["team", "status"],
     input: teamStatusInput,
     output: teamStatusOutput
-  }
+  },
+  {
+    id: "risk-preset",
+    words: ["risk", "preset"],
+    input: riskPresetInput,
+    output: riskPresetOutput
+  },
+  { id: "grade", words: ["grade"], input: gradeInput, output: gradeOutput }
 ];
 var CONTRACTS = Object.fromEntries([
   ...COMMANDS.flatMap((command) => [
-    [`${command.id}.input.v1`, command.input],
-    [`${command.id}.output.v1`, command.output]
+    [`${command.id}.input.v${String(versionOf(command))}`, command.input],
+    [`${command.id}.output.v${String(versionOf(command))}`, command.output]
   ]),
+  // Earlier versions, frozen as published.
+  ["decide.input.v1", decideInput],
+  ["decide.output.v1", decideOutput],
+  ["move-cost.v1", moveCostV1],
   ["error.v1", errorV1],
   ["mandate.v1", mandateV1],
   ["mandate-interview.v1", mandateInterviewV1],
   ["mandate-changes.v1", mandateChangesV1]
 ]);
 
-// src/adapters/files/change-reader.ts
+// src/contracts/account-changes.ts
 var changeRow = external_exports.object({
   targetId: external_exports.string(),
   strategyId: external_exports.string().nullable(),
@@ -4502,6 +4967,9 @@ var accountEnvelope = external_exports.object({
   unavailable: external_exports.array(external_exports.object({ path: external_exports.string(), reason: external_exports.string().optional() }))
 });
 var workspaceRow = external_exports.object({ id: external_exports.string(), changes: external_exports.unknown().optional() });
+var changeRows = external_exports.array(changeRow);
+
+// src/adapters/files/change-reader.ts
 var coversChanges = (path2, index) => {
   const row = `data.workspaces[${index}]`;
   return path2 === row || path2 === `${row}.changes` || path2.startsWith(`${row}.changes[`);
@@ -4533,7 +5001,7 @@ function fileChangeReader(json) {
         const overBudget = gaps.every((entry) => entry.reason === "targets_budget");
         return { ok: false, problem: overBudget ? "changes_over_budget" : "changes_incomplete" };
       }
-      const rows = external_exports.array(changeRow).safeParse(row.changes);
+      const rows = changeRows.safeParse(row.changes);
       if (!rows.success) {
         return { ok: false, problem: "not_account_answer" };
       }
@@ -4561,15 +5029,15 @@ var diskFileReader = {
   readText: (path2) => fs.existsSync(path2) ? fs.readFileSync(path2, "utf8") : void 0
 };
 var diskFileWriter = {
-  writeText: (path2, text) => fs.writeFileSync(path2, text, "utf8")
+  writeText: (path2, text2) => fs.writeFileSync(path2, text2, "utf8")
 };
 
 // src/adapters/node/journal-writer.ts
 import fs2 from "fs";
 var diskJournalWriter = {
-  append: (path2, text) => {
+  append: (path2, text2) => {
     try {
-      fs2.appendFileSync(path2, text);
+      fs2.appendFileSync(path2, text2);
       return true;
     } catch {
       return false;
@@ -4581,15 +5049,15 @@ var diskJournalWriter = {
 import fs3 from "fs";
 var diskJsonFiles = {
   read: (path2) => {
-    let text;
+    let text2;
     try {
-      text = fs3.readFileSync(path2, "utf8");
+      text2 = fs3.readFileSync(path2, "utf8");
     } catch (error) {
       const code = error.code;
       return { ok: false, problem: code === "ENOENT" ? "missing" : "unreadable" };
     }
     try {
-      return { ok: true, value: JSON.parse(text) };
+      return { ok: true, value: JSON.parse(text2) };
     } catch {
       return { ok: false, problem: "not_json" };
     }
@@ -4616,10 +5084,10 @@ function versionOfFileName(name) {
 function readFile(file) {
   return fs4.statSync(file, { throwIfNoEntry: false })?.isFile() === true ? fs4.readFileSync(file, "utf8") : void 0;
 }
-function replaceFile(file, text) {
+function replaceFile(file, text2) {
   fs4.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
-  fs4.writeFileSync(temporary, text, { flag: "wx" });
+  fs4.writeFileSync(temporary, text2, { flag: "wx" });
   try {
     fs4.renameSync(temporary, file);
   } catch (error) {
@@ -4629,8 +5097,8 @@ function replaceFile(file, text) {
 }
 var diskMandateStore = {
   readText: (file) => readFile(file),
-  writeText: (file, text) => {
-    replaceFile(file, text);
+  writeText: (file, text2) => {
+    replaceFile(file, text2);
   },
   listVersions: (mandatePath) => {
     const folder = path.dirname(mandateVersionPath(mandatePath, 1));
@@ -4642,13 +5110,13 @@ var diskMandateStore = {
   readVersion: (mandatePath, version) => {
     return readFile(mandateVersionPath(mandatePath, version));
   },
-  writeVersion: (mandatePath, version, text) => {
-    replaceFile(mandateVersionPath(mandatePath, version), text);
+  writeVersion: (mandatePath, version, text2) => {
+    replaceFile(mandateVersionPath(mandatePath, version), text2);
   }
 };
 
 // src/version.ts
-var VERSION = "0.1.2";
+var VERSION = "0.2.0";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -4669,7 +5137,7 @@ function placeholderOfField(field) {
   if (field === "in") {
     return "<folder>";
   }
-  if (field === "spec") {
+  if (field === "spec" || field === "name") {
     return "<name>";
   }
   if (field === "workspace" || field === "strategy") {
@@ -4678,78 +5146,507 @@ function placeholderOfField(field) {
   return "<file>";
 }
 
-// src/contracts/team-files.ts
-var TEAM_ROLES = [
-  "lead",
-  "yield-analyst",
-  "policy-officer",
-  "allocator",
-  "diarist"
-];
-var teamRole = external_exports.enum(TEAM_ROLES);
-var JOURNAL_EVENT_TYPES = [
-  "install",
-  "policy-draft",
-  "policy-saved",
-  "policy-restored",
-  "review-done",
-  "proposal-checked",
-  "change-saved",
-  "change-signed",
-  "routine-run",
-  "breach-found",
-  "note"
-];
-var teamFileV1 = external_exports.object({
-  schema: external_exports.literal("team.v1"),
-  tag: external_exports.string(),
-  workspace: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
-  strategy: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
-  bots: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string(), reply: external_exports.string() }).strict()).describe(
-    'One row per bot: its role, its name, its first reply as received ("" before it answers).'
+// data/protocol-families.json
+var protocol_families_default = {
+  source: `The project slugs of the "Summary by project" table in docs/data-platform/LAUNCH-POOLS.md, plus the names Brava's catalogue uses in the eval sim and the test fixtures (morpho, morpho-v1, morpho-v2, spark, fluid, moonwell).`,
+  slugs: [
+    "3jane-lending",
+    "aave-v3",
+    "aave-v4",
+    "accountable",
+    "across",
+    "aegis-yusd",
+    "aerodrome-slipstream",
+    "aerodrome-v1",
+    "agua",
+    "alchemix-v3",
+    "apyx-protocol",
+    "autofinance",
+    "axis",
+    "beefy",
+    "bitwise-uscc",
+    "blackrock-buidl",
+    "cap",
+    "centrifuge-protocol",
+    "circle-usyc",
+    "compound-v2",
+    "compound-v3",
+    "concrete",
+    "convex-finance",
+    "crvusd",
+    "curve-dex",
+    "curve-llamalend",
+    "dolomite",
+    "ember-protocol",
+    "ensuro",
+    "ethena-usde",
+    "ether.fi-liquid",
+    "euler-v2",
+    "extra-finance-leverage-farming",
+    "falcon-finance",
+    "fluid",
+    "fluid-dex",
+    "fluid-lending",
+    "fluid-lite",
+    "flux-finance",
+    "flying-tulip-ftusd",
+    "frankencoin",
+    "frax",
+    "fraxlend",
+    "fusion-by-ipor",
+    "fx-protocol",
+    "gaib",
+    "gains-network",
+    "gami-labs",
+    "gauntlet",
+    "gmx-v2-perps",
+    "harvest-finance",
+    "hastra",
+    "infinifi",
+    "inverse-finance-firm",
+    "invesco-ustb",
+    "lagoon",
+    "liquity-v2",
+    "lista-lending",
+    "mainstreet",
+    "makina",
+    "maple",
+    "midas-rwa",
+    "moonwell",
+    "morpho",
+    "morpho-blue",
+    "morpho-v1",
+    "morpho-v2",
+    "multipli.fi",
+    "native-credit-pool",
+    "ondo-yield-assets",
+    "openeden-usdo",
+    "origin-dollar",
+    "pancakeswap-amm-v3",
+    "pareto-credit",
+    "pendle-v2",
+    "re",
+    "reserve-protocol",
+    "reservoir-protocol",
+    "resupply",
+    "royco-v2",
+    "saturn",
+    "sentora-curator",
+    "sky-lending",
+    "spark",
+    "spark-savings",
+    "sparklend",
+    "spectra-metavaults",
+    "stake-dao-yield",
+    "steakhouse-financial",
+    "strata-markets",
+    "stusdt",
+    "superform",
+    "symbiosis",
+    "symbiotic",
+    "t3tris-finance",
+    "termmax",
+    "tori-finance",
+    "uniswap-v2",
+    "uniswap-v3",
+    "uniswap-v4",
+    "upshift",
+    "usd-ai",
+    "usual-usd0",
+    "vault-street",
+    "veranta",
+    "vesper",
+    "wildcat-protocol",
+    "yearn-finance",
+    "yo-protocol",
+    "yuzu-money",
+    "zerobase-cedefi",
+    "zircuit-finance"
+  ],
+  aliases: {
+    curve: ["crvusd"],
+    etherfi: ["ether.fi-liquid"],
+    instadapp: ["fluid", "fluid-dex", "fluid-lending", "fluid-lite"],
+    ipor: ["fusion-by-ipor"],
+    maker: ["sky-lending"],
+    makerdao: ["sky-lending"],
+    morpho: ["gauntlet", "sentora-curator", "steakhouse-financial"],
+    spark: ["sparklend"]
+  }
+};
+
+// src/contracts/protocol-families.ts
+var protocolFamiliesFile = external_exports.object({
+  source: external_exports.string().min(1).describe("One sentence: where the slugs come from."),
+  slugs: external_exports.array(external_exports.string().min(1)).min(1).describe("Every project slug the tool knows, as brava_markets writes it."),
+  aliases: external_exports.record(
+    external_exports.string().regex(/^[^\sA-Z_-]+$/, "an alias key is one lower-case word"),
+    external_exports.array(external_exports.string().min(1)).min(1)
+  ).describe(
+    "The first word a client may write (lower case) to the slugs it also bans whose first word differs."
   )
 }).strict();
-var journalEventV1 = external_exports.object({
-  schema: external_exports.literal("journal-event.v1"),
-  type: external_exports.enum(JOURNAL_EVENT_TYPES),
-  summary: external_exports.string(),
-  source: teamRole
-}).strict();
-var journalLineV1 = external_exports.object({
-  schema: external_exports.literal("journal-line.v1"),
-  at: external_exports.string(),
-  type: external_exports.enum(JOURNAL_EVENT_TYPES),
-  summary: external_exports.string(),
-  source: teamRole
-}).strict();
-var teamDataV1 = external_exports.object({
-  ruleCount: external_exports.number().int().min(1),
-  rulesCheck: external_exports.string().regex(/^[0-9a-f]{8}$/),
-  roles: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string().min(1) }).strict())
-}).strict();
 
-// src/core/journal.ts
-var SUMMARY_MAX = 280;
-function oneLineSummary(summary) {
-  const trimmed = summary.trim();
-  if (trimmed.length === 0 || trimmed.length > SUMMARY_MAX || /[\r\n]/.test(trimmed)) {
-    return null;
+// src/core/protocol-families.ts
+function protocolFamily(name) {
+  return name.trim().toLowerCase().split(/[\s_-]+/)[0] ?? "";
+}
+function loadFamilies() {
+  const parsed = protocolFamiliesFile.safeParse(protocol_families_default);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(`data/protocol-families.json is not valid: ${issues.join("; ")}`);
   }
-  return trimmed;
+  return parsed.data;
 }
-function journalLineText(at, event, summary) {
-  const line = {
-    schema: "journal-line.v1",
-    at,
-    type: event.type,
-    summary,
-    source: event.source
-  };
-  return `${JSON.stringify(line)}
-`;
+var FAMILIES = loadFamilies();
+var KNOWN_FAMILIES = new Set(FAMILIES.slugs.map(protocolFamily));
+function aliasSlugs(name) {
+  const family = protocolFamily(name);
+  return Object.hasOwn(FAMILIES.aliases, family) ? FAMILIES.aliases[family] ?? [] : [];
+}
+function isKnownProtocolName(name) {
+  const family = protocolFamily(name);
+  return family !== "" && KNOWN_FAMILIES.has(family) || aliasSlugs(name).length > 0;
+}
+function aliasOwner(slug) {
+  const lower = slug.trim().toLowerCase();
+  return Object.keys(FAMILIES.aliases).find((key) => (FAMILIES.aliases[key] ?? []).includes(lower));
 }
 
-// src/use-cases/check-input.ts
+// src/core/caps.ts
+var EPSILON = 1e-9;
+function round4(x) {
+  return Math.round(x * 1e4) / 1e4;
+}
+function includesNoCase(list, value) {
+  const wanted = value.toLowerCase();
+  return list.some((entry) => entry.toLowerCase() === wanted);
+}
+function protocolBanned(banned, slug) {
+  const family = protocolFamily(slug);
+  const lowerSlug = slug.trim().toLowerCase();
+  return banned.some(
+    (name) => family !== "" && protocolFamily(name) === family || aliasSlugs(name).includes(lowerSlug)
+  );
+}
+function capOf(policy, dimension, key) {
+  const cap = policy.caps[dimension];
+  if (!cap) {
+    return void 0;
+  }
+  const same = (name) => groupOf(dimension, name) === groupOf(dimension, key);
+  const per = Object.entries(cap.per ?? {}).find(([name]) => same(name));
+  return per ? per[1] : cap.any;
+}
+function keyOf(pool, dimension) {
+  return dimension === "pool" ? pool.pool : pool[dimension];
+}
+function groupOf(dimension, key) {
+  if (dimension === "pool") {
+    return key;
+  }
+  if (dimension === "protocol") {
+    return aliasOwner(key) ?? protocolFamily(key);
+  }
+  return key.toLowerCase();
+}
+function riskGradeOf(policy, pool) {
+  if (policy.risk === void 0) {
+    return void 0;
+  }
+  return pool.grade ?? (policy.risk.unknownData === "exclude" ? "excluded" : "high");
+}
+
+// data/limits.json
+var limits_default = {
+  schema: "limits.v1",
+  status: "placeholder",
+  note: "Placeholder numbers: Brava has not approved them yet.",
+  headroomPp: 0.1,
+  tolerancePp: 0.25,
+  toleranceShareOfLimit: 0.025,
+  minNewPositionPct: 1
+};
+
+// src/contracts/limits.ts
+var limitsV1 = external_exports.object({
+  schema: external_exports.literal("limits.v1"),
+  status: external_exports.enum(["placeholder", "approved"]).describe("placeholder until Brava approves the numbers."),
+  note: external_exports.string().min(1).describe("One plain line about the numbers."),
+  headroomPp: external_exports.number().min(0).max(1).describe("Points the split first aims under every limit below 100 (and over a Low floor)."),
+  tolerancePp: external_exports.number().min(0).max(1).describe(
+    "The most, in points, holdings may drift past a limit before comply calls it broken."
+  ),
+  toleranceShareOfLimit: external_exports.number().min(0).max(0.1).describe("The band is at most this share of the limit (a 1% cap gets a smaller band)."),
+  minNewPositionPct: external_exports.number().min(0).max(100).describe(
+    "The room under limits is used only when every pool it adds holds at least this percent."
+  )
+}).strict();
+
+// src/core/limits.ts
+function loadLimits(json) {
+  const parsed = limitsV1.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(`data/limits.json is not a valid limits.v1: ${issues.join("; ")}`);
+  }
+  return parsed.data;
+}
+var LIMITS = loadLimits(limits_default);
+var HEADROOM_PP = LIMITS.headroomPp;
+var MIN_NEW_POSITION_PCT = LIMITS.minNewPositionPct;
+function toleranceBand(limit) {
+  return Math.min(LIMITS.tolerancePp, Math.abs(limit) * LIMITS.toleranceShareOfLimit);
+}
+
+// src/core/policy.ts
+var CAP_DIMENSIONS = ["pool", "protocol", "chain", "asset"];
+
+// src/core/compliance.ts
+var exact = () => 0;
+function verdict(ok, unknownAs) {
+  if (ok === void 0) {
+    return unknownAs;
+  }
+  return ok ? "pass" : "fail";
+}
+var joined = (list) => list ? list.join(", ") : null;
+function universeRules(policy, pool, unknownAs) {
+  const { universe } = policy;
+  const id = pool.pool;
+  const rules = [
+    {
+      rule: `universe.status:${id}`,
+      result: verdict(pool.status === void 0 ? void 0 : pool.status === "active", unknownAs),
+      actual: pool.status ?? null,
+      limit: "active"
+    },
+    {
+      rule: `universe.asset:${id}`,
+      result: verdict(
+        universe.assets ? includesNoCase(universe.assets, pool.asset) : void 0,
+        unknownAs
+      ),
+      actual: pool.asset,
+      limit: joined(universe.assets)
+    },
+    {
+      rule: `universe.chain:${id}`,
+      result: verdict(
+        universe.chains ? includesNoCase(universe.chains, pool.chain) : void 0,
+        unknownAs
+      ),
+      actual: pool.chain,
+      limit: joined(universe.chains)
+    }
+  ];
+  const bannedProtocols = universe.bannedProtocols ?? [];
+  if (bannedProtocols.length > 0) {
+    rules.push({
+      rule: `universe.protocol:${id}`,
+      result: verdict(!protocolBanned(bannedProtocols, pool.protocol), unknownAs),
+      actual: pool.protocol,
+      limit: `not ${bannedProtocols.join(", ")}`
+    });
+  }
+  const bannedCurators = universe.bannedCurators ?? [];
+  if (bannedCurators.length > 0) {
+    const curator = pool.curator;
+    let ok;
+    if (curator === void 0) {
+      ok = void 0;
+    } else {
+      ok = curator === null || !includesNoCase(bannedCurators, curator);
+    }
+    rules.push({
+      rule: `universe.curator:${id}`,
+      result: verdict(ok, unknownAs),
+      actual: curator === void 0 ? null : curator ?? "none",
+      limit: `not ${bannedCurators.join(", ")}`
+    });
+  }
+  if (universe.minPoolTvlUsd !== void 0) {
+    const min = universe.minPoolTvlUsd;
+    rules.push({
+      rule: `universe.minPoolTvlUsd:${id}`,
+      result: verdict(pool.tvlUsd === void 0 ? void 0 : pool.tvlUsd >= min, unknownAs),
+      actual: pool.tvlUsd ?? null,
+      limit: min
+    });
+  }
+  if (universe.minWithdrawableUsd !== void 0) {
+    const min = universe.minWithdrawableUsd;
+    const actual = pool.withdrawableUsd;
+    rules.push({
+      rule: `universe.minWithdrawableUsd:${id}`,
+      result: verdict(actual === void 0 ? void 0 : actual >= min, unknownAs),
+      actual: actual ?? null,
+      limit: min
+    });
+  }
+  if (universe.minApyPct !== void 0) {
+    const min = universe.minApyPct;
+    const actual = pool.apyPct;
+    rules.push({
+      rule: `universe.minApyPct:${id}`,
+      result: verdict(actual === void 0 ? void 0 : actual >= min, unknownAs),
+      actual: actual ?? null,
+      limit: min
+    });
+  }
+  return rules;
+}
+function limitRules(policy, weights, pools, unknownAs, band) {
+  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
+  const weighted = weights.filter((w) => w.pct > 0);
+  const rules = [];
+  for (const weight of weighted) {
+    const pool = byId.get(weight.pool);
+    if (!pool) {
+      rules.push({
+        rule: `pool.known:${weight.pool}`,
+        result: unknownAs,
+        actual: null,
+        limit: null
+      });
+      continue;
+    }
+    rules.push(...universeRules(policy, pool, unknownAs));
+    const grade = riskGradeOf(policy, pool);
+    if (grade !== void 0) {
+      rules.push({
+        rule: `risk.grade:${pool.pool}`,
+        result: grade === "excluded" ? "fail" : "pass",
+        actual: grade,
+        limit: "not excluded"
+      });
+    }
+  }
+  const someUnknown = weighted.some((w) => !byId.has(w.pool));
+  for (const dimension of CAP_DIMENSIONS) {
+    const sums = /* @__PURE__ */ new Map();
+    const names = /* @__PURE__ */ new Map();
+    for (const weight of weighted) {
+      const pool = byId.get(weight.pool);
+      let key;
+      if (dimension === "pool") {
+        key = weight.pool;
+      } else if (pool) {
+        key = keyOf(pool, dimension);
+      } else {
+        continue;
+      }
+      const folded = groupOf(dimension, key);
+      if (!names.has(folded)) {
+        const first = dimension === "pool" ? void 0 : pools.find((p) => groupOf(dimension, keyOf(p, dimension)) === folded);
+        names.set(folded, first ? keyOf(first, dimension) : key);
+      }
+      sums.set(folded, (sums.get(folded) ?? 0) + weight.pct);
+    }
+    for (const [folded, sum] of sums) {
+      const name = names.get(folded) ?? folded;
+      const limit = capOf(policy, dimension, name);
+      if (limit === void 0) {
+        continue;
+      }
+      const most = limit + band(limit);
+      let ok = sum <= most + EPSILON;
+      const actual = shown(sum, ok === false && round4(sum) <= most);
+      if (dimension !== "pool" && someUnknown && ok) {
+        ok = void 0;
+      }
+      rules.push({
+        rule: `cap.${dimension}:${name}`,
+        result: verdict(ok, unknownAs),
+        actual,
+        limit
+      });
+    }
+  }
+  const maxHighPct = policy.risk?.maxHighPct;
+  if (maxHighPct !== void 0) {
+    const sum = weighted.reduce((total, weight) => {
+      const pool = byId.get(weight.pool);
+      return pool && riskGradeOf(policy, pool) === "high" ? total + weight.pct : total;
+    }, 0);
+    const most = maxHighPct + band(maxHighPct);
+    let ok = sum <= most + EPSILON;
+    const actual = shown(sum, ok === false && round4(sum) <= most);
+    if (someUnknown && ok) {
+      ok = void 0;
+    }
+    rules.push({
+      rule: "risk.highShare",
+      result: verdict(ok, unknownAs),
+      actual,
+      limit: maxHighPct
+    });
+  }
+  const minLowPct = policy.risk?.minLowPct;
+  if (minLowPct !== void 0) {
+    const sum = weighted.reduce((total, weight) => {
+      const pool = byId.get(weight.pool);
+      return pool && riskGradeOf(policy, pool) === "low" ? total + weight.pct : total;
+    }, 0);
+    const least = minLowPct - band(minLowPct);
+    let ok = sum >= least - EPSILON;
+    const actual = shown(sum, ok === false && round4(sum) >= least);
+    if (someUnknown && ok === false) {
+      ok = void 0;
+    }
+    rules.push({
+      rule: "risk.lowShare",
+      result: verdict(ok, unknownAs),
+      actual,
+      limit: minLowPct
+    });
+  }
+  return rules;
+}
+function shown(exact2, roundingHidesTheFail) {
+  return roundingHidesTheFail ? exact2 : round4(exact2);
+}
+function checkHoldings(policy, holdings, pools) {
+  const rules = limitRules(policy, holdings, pools, "fail", toleranceBand);
+  return { pass: rules.every((r) => r.result === "pass"), rules };
+}
+var totalIsWhole = (weights) => Math.abs(weights.reduce((sum, w) => sum + w.pct, 0) - 100) <= EPSILON;
+function checkProposal(policy, weights, pools) {
+  const exactTotal = weights.reduce((sum, w) => sum + w.pct, 0);
+  const totalOk = totalIsWhole(weights);
+  const total = shown(exactTotal, !totalOk && round4(exactTotal) === 100);
+  const rules = [
+    {
+      rule: "weights.total",
+      result: totalOk ? "pass" : "fail",
+      actual: total,
+      limit: 100
+    },
+    ...limitRules(policy, weights, pools, "unknown", exact)
+  ];
+  return { pass: rules.every((r) => r.result === "pass"), rules };
+}
+
+// src/core/yield-window.ts
+var DEFAULT_WINDOW_DAYS = 30;
+function windowDaysOf(policy) {
+  return policy.rebalance.yieldWindowDays ?? DEFAULT_WINDOW_DAYS;
+}
+function poolsForWindow(pools, windowDays2) {
+  if (windowDays2 === 30) {
+    return pools;
+  }
+  if (windowDays2 === 7 && pools.some((pool) => pool.apy7dPct !== void 0)) {
+    return pools.map((pool) => ({ ...pool, apyPct: pool.apy7dPct }));
+  }
+  return void 0;
+}
+function poolsAtPolicyWindow(policy, pools) {
+  return poolsForWindow(pools, windowDaysOf(policy)) ?? pools.map((pool) => ({ ...pool, apyPct: void 0 }));
+}
+
+// src/use-cases/shared/check-input.ts
 function checkInput(label, contract, request) {
   const missingFields2 = contractFields(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
   if (missingFields2.length > 0) {
@@ -4795,289 +5692,2141 @@ function checkOutput(label, contract, answer) {
   });
 }
 
-// src/use-cases/append-journal.ts
-function runAppendJournal(request, deps) {
-  const checked = checkInput("journal-append", journalAppendInput, request);
-  if (!checked.ok) {
-    return checked.error;
+// src/core/decision-input.ts
+function repeatedPool(list) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of list) {
+    if (seen.has(item.pool)) {
+      return item.pool;
+    }
+    seen.add(item.pool);
   }
-  const { journal, event: eventPath, now } = checked.input;
-  const read = deps.json.read(eventPath);
-  if (!read.ok && read.problem === "missing") {
-    return makeError("MISSING_INPUT", {
-      message: `No event file at ${eventPath}.`,
-      missing: ["--event"],
-      next: "write the event as a journal-event.v1 file at that path, then run journal append again"
-    });
-  }
-  if (!read.ok && read.problem === "unreadable") {
-    return makeError("INVALID_INPUT", {
-      message: `The event file at ${eventPath} exists but cannot be read.`,
-      missing: ["--event"],
-      next: "make the event file readable by this tool, then run journal append again"
-    });
-  }
-  const parsed = read.ok ? journalEventV1.safeParse(read.value) : void 0;
-  if (!parsed || !parsed.success) {
-    return makeError("INVALID_INPUT", {
-      message: `${eventPath} is not a journal-event.v1 file.`,
-      missing: ["--event"],
-      next: "write the event file again as the team protocol shows (schema, type, summary, source)"
-    });
-  }
-  const summary = oneLineSummary(parsed.data.summary);
-  if (summary === null) {
-    return makeError("INVALID_INPUT", {
-      message: `The summary must be one line of 1 to ${SUMMARY_MAX} characters.`,
-      missing: ["--event"],
-      next: "rewrite the summary as one short line"
-    });
-  }
-  if (!deps.journal.append(journal, journalLineText(now, parsed.data, summary))) {
-    return makeError("INVALID_INPUT", {
-      message: `journal append could not write ${journal}.`,
-      missing: ["--journal"],
-      next: "pass --journal a path in a folder that exists"
-    });
-  }
-  return checkOutput("journal-append", journalAppendOutput, {
-    schema: "journal-append.output.v1",
-    ok: true,
-    entry: { at: now, type: parsed.data.type, summary },
-    written: journal
-  });
+  return void 0;
 }
-
-// src/core/saved-change.ts
-var changesOnStrategy = (changes, strategyId) => changes.filter((change) => change.strategyId === strategyId);
-
-// src/core/tolerance.ts
-var TOLERANCE_PP = 0.01;
-var EPSILON = 1e-9;
-var withinTolerance = (a, b) => Math.abs(a - b) <= TOLERANCE_PP + EPSILON;
-
-// src/core/payload.ts
-function saveableWeights(decision) {
-  const refuse = (message, next) => ({
-    ok: false,
-    error: makeError("INVALID_INPUT", { message, missing: ["--decision"], next })
-  });
-  if (decision.outcome !== "REBALANCE") {
-    return refuse(
-      `The decision is ${decision.outcome}; only a REBALANCE decision is saved.`,
-      "stop; there is nothing to save"
-    );
-  }
-  if (decision.weights.some((w) => w.pool.trim() === "")) {
-    return refuse(
-      "The decision has a weight with no pool name; each weight names a pool.",
-      "run decide again; never edit the weights by hand"
-    );
-  }
-  const pools = decision.weights.map((w) => w.pool);
-  const repeated = pools.find((pool, i) => pools.indexOf(pool) !== i);
+function weightsProblem(list, where) {
+  const repeated = repeatedPool(list);
   if (repeated !== void 0) {
-    return refuse(
-      `The decision lists ${repeated} more than once.`,
-      "run decide again; never edit the weights by hand"
-    );
+    return `${where}: the pool ${repeated} repeats`;
   }
-  const outOfRange = decision.weights.find((w) => w.pct < 0 || w.pct > 100);
-  if (outOfRange !== void 0) {
-    return refuse(
-      `The decision gives ${outOfRange.pool} ${outOfRange.pct}%; a weight is from 0 to 100.`,
-      "run decide again; never edit the weights by hand"
-    );
-  }
-  const sum = decision.weights.reduce((total, w) => total + w.pct, 0);
-  if (decision.weights.length === 0 || Math.abs(sum - 100) > TOLERANCE_PP) {
-    return refuse(
-      `The decision's weights add up to ${Math.round(sum * 1e3) / 1e3}%, not 100.`,
-      "run decide again; never edit the weights by hand"
-    );
-  }
-  return { ok: true, weights: decision.weights };
+  const outside = list.find((w) => !Number.isFinite(w.pct) || w.pct < 0 || w.pct > 100);
+  return outside ? `${where}: ${outside.pool} has a percent outside 0..100` : void 0;
 }
-function buildWritePayload(args) {
-  const weights = saveableWeights(args.decision);
-  if (!weights.ok) {
-    return weights;
-  }
-  const waiting = changesOnStrategy(args.changes, args.strategyId)[0];
-  if (waiting !== void 0) {
+var STRATEGY_SNAPSHOT = "brava-treasury snapshot --in <folder> --strategy <strategy id> --out <folder>/snapshot.json";
+function decisionSnapshot(snapshot) {
+  const strategy = snapshot.portfolio.strategy;
+  if (strategy === void 0) {
     return {
       ok: false,
-      error: makeError("CHANGE_WAITING", {
-        message: `A change is already waiting for a signature on this strategy (${waiting.state}, saved ${waiting.updatedAt} by ${waiting.updatedBy}); saving now would replace it.`,
-        next: "stop; do not save. The Lead asks the client to sign or discard the waiting change; then read brava_account with include changes again and run to-weights again"
-      })
+      reason: "it has no portfolio.strategy: it is the whole workspace, not one strategy, so its shares are not the strategy's weights",
+      next: `make the snapshot of the strategy: ${STRATEGY_SNAPSHOT}`
+    };
+  }
+  if (strategy.partial) {
+    return {
+      ok: false,
+      reason: `portfolio.strategy (${strategy.id}) is partial: Brava did not list every holding, or one was left out, so its shares are not the whole strategy`,
+      next: `save brava_account again for that strategy alone ("strategyIds": ["${strategy.id}"]), then run ${STRATEGY_SNAPSHOT}`
+    };
+  }
+  const holdings = strategy.holdings.map((h) => ({ pool: h.pool, pct: h.pct }));
+  const repeated = repeatedPool(snapshot.pools);
+  const total = holdings.reduce((sum, h) => sum + h.pct, 0);
+  const problems = [
+    weightsProblem(holdings, "portfolio.strategy.holdings"),
+    // A strategy's shares are the whole strategy: they total 100% (an empty strategy has none).
+    holdings.length > 0 && !(Math.abs(total - 100) <= EPSILON) ? `portfolio.strategy.holdings: the holdings add up to ${String(total)}%, not 100%, so they are not the whole strategy` : void 0,
+    repeated === void 0 ? void 0 : `pools: the pool ${repeated} repeats`
+  ];
+  const last = snapshot.portfolio.lastRebalanceAt;
+  if (typeof last === "string" && (!isoTime.safeParse(last).success || !Number.isFinite(Date.parse(last)))) {
+    problems.push("portfolio.lastRebalanceAt: not an ISO time with a zone");
+  }
+  const problem = problems.find((p) => p !== void 0);
+  if (problem !== void 0) {
+    return { ok: false, reason: problem };
+  }
+  return {
+    ok: true,
+    // BRV-3120: the strategy's value is the money a move's cost is a share of.
+    value: {
+      portfolio: { holdings, lastRebalanceAt: last, totalUsd: strategy.valueUsd },
+      pools: snapshot.pools
+    }
+  };
+}
+function decisionProposal(weights) {
+  const list = weights.map((w) => ({ pool: w.pool, pct: w.pct }));
+  const problem = weightsProblem(list, "weights");
+  return problem === void 0 ? { ok: true, value: list } : { ok: false, reason: problem };
+}
+
+// data/mandate-catalog.json
+var mandate_catalog_default = {
+  schema: "mandate-catalog.v1",
+  fields: [
+    {
+      id: "allowedAssets",
+      group: "universe",
+      type: "assetList",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "Which coins may the treasury hold?",
+      explanation: "Only pools of these coins are used. Write each coin as Brava shows it, like USDC.",
+      label: "Coins allowed"
+    },
+    {
+      id: "allowedChains",
+      group: "universe",
+      type: "chainList",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: [
+        { value: "ethereum", label: "Ethereum" },
+        { value: "base", label: "Base" },
+        { value: "arbitrum", label: "Arbitrum" }
+      ],
+      question: "Which networks may the money be on?",
+      explanation: "Brava works on Ethereum, Base and Arbitrum. Pools on other networks are never used.",
+      label: "Networks allowed"
+    },
+    {
+      id: "bannedProtocols",
+      group: "universe",
+      type: "textList",
+      unit: null,
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "Is there any protocol you never want to use?",
+      explanation: "A protocol is the app that runs the pool, like Aave or Morpho. Pools of a banned protocol are never used.",
+      label: "Banned protocols"
+    },
+    {
+      id: "bannedCurators",
+      group: "universe",
+      type: "curatorList",
+      unit: null,
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "Is there any curator you never want to use?",
+      explanation: "A curator is the company that picks where a vault lends. A ban is checked by the curator's address; a curator named without an address is recorded, not checked.",
+      label: "Banned curators"
+    },
+    {
+      id: "minPoolTvlUsd",
+      group: "universe",
+      type: "usd",
+      unit: "usd",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "What is the smallest pool size, in US dollars, you accept?",
+      explanation: "Pool size is the total money in the pool (TVL). Smaller pools are never used.",
+      label: "Minimum pool size"
+    },
+    {
+      id: "minWithdrawableUsd",
+      group: "universe",
+      type: "usd",
+      unit: "usd",
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "How much, in US dollars, must you be able to take out of a pool right away?",
+      explanation: "Some pools lend out almost all their money, so only a little can be taken out now. A pool from which less than this can be withdrawn right now is never used. Leave it empty for no limit.",
+      label: "Least withdrawable now"
+    },
+    {
+      id: "minApyPct",
+      group: "universe",
+      type: "pct",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "What is the lowest yearly yield, in percent, a pool may have?",
+      explanation: "The yield is read over your yield window (7 or 30 days). A pool with a lower yield is never used. Leave it empty for no limit.",
+      label: "Lowest yield"
+    },
+    {
+      id: "maxPerPoolPct",
+      group: "caps",
+      type: "pct",
+      unit: "pct",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "At most what share of the treasury may sit in one pool?",
+      explanation: "A percentage of the whole treasury. 50% means the money is always split over at least two pools.",
+      label: "Most in one pool"
+    },
+    {
+      id: "maxPerProtocolPct",
+      group: "caps",
+      type: "pct",
+      unit: "pct",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "At most what share of the treasury may sit in one protocol?",
+      explanation: "A percentage of the whole treasury, counting every pool of the same protocol together.",
+      label: "Most in one protocol"
+    },
+    {
+      id: "maxPerChainPct",
+      group: "caps",
+      type: "capMap",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: "allowedChains",
+      options: null,
+      question: "Should any network hold at most a set share of the treasury?",
+      explanation: "A percentage of the whole treasury per network, for example Arbitrum at most 30%. Networks without a share have no extra limit.",
+      label: "Most per network"
+    },
+    {
+      id: "maxPerAssetPct",
+      group: "caps",
+      type: "capMap",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: "allowedAssets",
+      options: null,
+      question: "Should any coin hold at most a set share of the treasury?",
+      explanation: "A percentage of the whole treasury per coin, for example USDT at most 20%. Coins without a share have no extra limit.",
+      label: "Most per coin"
+    },
+    {
+      id: "minNetGainPp",
+      group: "rebalance",
+      type: "pp",
+      unit: "pp",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "How much better must the yield get before the money moves?",
+      explanation: "In percentage points of yearly yield: 0.5 means a move must add at least half a point, for example from 4.0% to 4.5%.",
+      label: "Minimum gain to move"
+    },
+    {
+      id: "yieldWindow",
+      group: "rebalance",
+      type: "window",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: [
+        { value: "7d", label: "7 days" },
+        { value: "30d", label: "30 days" }
+      ],
+      question: "Should yields be compared over the last 7 days or the last 30 days?",
+      explanation: "The yield of each pool is averaged over this window, so one noisy day does not trigger a move.",
+      label: "Yield window"
+    },
+    {
+      id: "minDaysBetweenMoves",
+      group: "rebalance",
+      type: "days",
+      unit: "days",
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "How many days at least between two moves?",
+      explanation: "After a move, the team waits this many days before proposing another one.",
+      label: "Minimum days between moves"
+    },
+    {
+      id: "breachForcesMove",
+      group: "rebalance",
+      type: "boolean",
+      unit: null,
+      required: true,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "If a limit is broken, should the team propose a move even below the minimum gain and before the minimum days?",
+      explanation: "Yes means a broken limit always leads to a proposal to fix it. No means the minimum gain and the minimum days still apply.",
+      label: "A broken limit forces a move"
+    },
+    {
+      id: "maxPaybackDays",
+      group: "rebalance",
+      type: "days",
+      unit: "days",
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "At most how many days may a move take to pay for itself?",
+      explanation: "A move has a one-off cost. The extra yield pays it back over time; a move that takes longer than this is not made, unless a broken limit forces the move. Brava does not quote move costs yet, so while this is set a move waits for a quote.",
+      label: "Longest payback in days"
+    },
+    {
+      id: "maxMoveCostPct",
+      group: "rebalance",
+      type: "pct",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "At most what one-off cost may a move have, as a share of the strategy it moves?",
+      explanation: "A percentage of the strategy's value, for example 0.1% is 100 dollars on a strategy worth 100,000. A dearer move is not made, unless a broken limit forces the move. Brava does not quote move costs yet, so while this is set a move waits for a quote.",
+      label: "Highest cost of a move"
+    },
+    {
+      id: "riskRules",
+      group: "risk",
+      type: "riskRules",
+      unit: null,
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "Do you want each pool graded Low, Medium or High by risk rules? You can start from Brava's balanced preset and change any number, or say no.",
+      explanation: "Each rule compares one fact about a pool (size, age, utilisation, share price, drop in total assets, 7-day yield, gap between the 7-day and the 24-hour yield) with your Low and Medium limits; the pool's grade is its worst rule. You also choose what missing data does: the pool counts as High, or gets no money.",
+      label: "Risk rules"
+    },
+    {
+      id: "maxHighPct",
+      group: "risk",
+      type: "highCap",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: "riskRules",
+      options: null,
+      question: "At most what share of the treasury may sit in pools graded High?",
+      explanation: "A percentage of the whole treasury, from 0 to 100. 0 means no money in High-graded pools.",
+      label: "Most in High-graded pools"
+    },
+    {
+      id: "minLowPct",
+      group: "risk",
+      type: "lowFloor",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      dependsOn: "riskRules",
+      options: null,
+      question: "At least what share of the treasury must sit in pools graded Low?",
+      explanation: "A percentage of the whole treasury, from 0 to 100. Leave it empty for no floor. If the Low-graded pools cannot hold that share within your other limits, no new weights are proposed.",
+      label: "Least in Low-graded pools"
+    },
+    {
+      id: "notes",
+      group: "notes",
+      type: "noteList",
+      unit: null,
+      required: false,
+      checked: "recorded",
+      dependsOn: null,
+      options: null,
+      question: "Anything else the team should know?",
+      explanation: "Notes are kept with the policy and shown to the team. They are recorded, not checked.",
+      label: "Notes"
+    }
+  ]
+};
+
+// src/contracts/mandate-catalog.ts
+var FIELD_TYPES = [
+  "assetList",
+  "chainList",
+  "textList",
+  "curatorList",
+  "usd",
+  "pct",
+  "capMap",
+  "pp",
+  "window",
+  "days",
+  "boolean",
+  "noteList",
+  "riskRules",
+  "highCap",
+  "lowFloor"
+];
+var fieldOption = external_exports.object({ value: external_exports.string().min(1), label: external_exports.string().min(1) }).strict();
+var catalogFieldV1 = external_exports.object({
+  id: external_exports.string().min(1),
+  group: external_exports.string().min(1),
+  type: external_exports.enum(FIELD_TYPES),
+  unit: external_exports.string().nullable(),
+  required: external_exports.boolean(),
+  checked: external_exports.enum(["checked", "recorded"]),
+  dependsOn: external_exports.string().nullable(),
+  options: external_exports.array(fieldOption).nullable(),
+  question: external_exports.string().min(1),
+  explanation: external_exports.string().min(1),
+  label: external_exports.string().min(1)
+}).strict();
+var mandateCatalogV1 = external_exports.object({ schema: external_exports.literal("mandate-catalog.v1"), fields: external_exports.array(catalogFieldV1).min(1) }).strict();
+
+// src/core/mandate-catalog.ts
+var LIST_TYPES = [
+  "assetList",
+  "chainList",
+  "textList",
+  "curatorList",
+  "noteList"
+];
+var NUMBER_TYPES = ["usd", "pct", "pp", "days"];
+var OPTIONAL_TYPES = [
+  ...LIST_TYPES,
+  "capMap",
+  "riskRules",
+  "highCap",
+  "lowFloor"
+];
+var RISK_SHARE_TYPES = ["highCap", "lowFloor"];
+function dependencyProblem(field, seen) {
+  if (field.dependsOn === null) {
+    return void 0;
+  }
+  const dependency = seen.get(field.dependsOn);
+  if (RISK_SHARE_TYPES.includes(field.type)) {
+    return dependency?.type === "riskRules" ? void 0 : `${field.id} depends on ${field.dependsOn}, which is not an earlier risk-rules field.`;
+  }
+  return dependency !== void 0 && LIST_TYPES.includes(dependency.type) ? void 0 : `${field.id} depends on ${field.dependsOn}, which is not an earlier list field.`;
+}
+function catalogRuleProblems(catalog) {
+  const problems = [];
+  const seen = /* @__PURE__ */ new Map();
+  for (const field of catalog.fields) {
+    const dependency = dependencyProblem(field, seen);
+    if (dependency !== void 0) {
+      problems.push(dependency);
+    }
+    if (field.type === "capMap" && field.dependsOn === null) {
+      problems.push(`${field.id} is a cap map with no dependsOn.`);
+    }
+    if (RISK_SHARE_TYPES.includes(field.type) && field.dependsOn === null) {
+      problems.push(`${field.id} is a High limit or Low floor with no dependsOn.`);
+    }
+    if (!field.required && !OPTIONAL_TYPES.includes(field.type) && !NUMBER_TYPES.includes(field.type)) {
+      problems.push(
+        `${field.id} is optional but is not a list, a cap map, risk rules, a High limit, a Low floor or a number, so it has no empty value.`
+      );
+    }
+    seen.set(field.id, field);
+  }
+  return problems;
+}
+function loadCatalog(json) {
+  const parsed = mandateCatalogV1.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(`The mandate catalog is not a valid mandate-catalog.v1: ${issues.join("; ")}`);
+  }
+  const problems = catalogRuleProblems(parsed.data);
+  if (problems.length > 0) {
+    throw new Error(`The mandate catalog breaks its rules: ${problems.join(" ")}`);
+  }
+  return parsed.data;
+}
+var CATALOG = loadCatalog(mandate_catalog_default);
+var CATALOG_FIELDS = CATALOG.fields;
+function catalogField(id) {
+  return CATALOG_FIELDS.find((field) => field.id === id);
+}
+function unknownFieldIds(ids) {
+  return ids.filter((id) => catalogField(id) === void 0).sort();
+}
+function emptyValue(field) {
+  if (field.type === "highCap") {
+    return null;
+  }
+  if (NUMBER_TYPES.includes(field.type) || field.type === "lowFloor") {
+    return void 0;
+  }
+  return field.type === "capMap" || field.type === "riskRules" ? {} : [];
+}
+
+// data/risk-presets.json
+var risk_presets_default = {
+  schema: "risk-presets.v1",
+  presets: [
+    {
+      name: "balanced",
+      status: "placeholder",
+      note: "Placeholder numbers: Brava has not approved them yet.",
+      unknownData: "high",
+      rules: {
+        tvlUsd: { low: 5e7, medium: 1e7 },
+        ageDays: { low: 365, medium: 180 },
+        utilizationPct: { low: 85, medium: 92 },
+        sharePriceChange7dPct: { low: 0, medium: -0.1 },
+        aumDrawdown7dPct: { low: -5, medium: -15 },
+        apy7dPct: { low: 8, medium: 15 },
+        apySpikePp: { low: 1, medium: 3 }
+      },
+      reasons: {
+        tvlUsd: "A pool under $10M can be moved by one large depositor; $50M and up absorbs a treasury-sized exit.",
+        ageDays: "A year of Brava data covers one full cycle of rate changes; under 180 days has seen little stress.",
+        utilizationPct: "Above 85% lent out, withdrawals start competing for cash; above 92% an exit can wait for repayments.",
+        sharePriceChange7dPct: "A stablecoin vault's share price should never fall: any fall grades Medium, a fall beyond -0.1% in a week grades High.",
+        aumDrawdown7dPct: "A 5% drop in a week is normal flow; a 15% drop is depositors leaving.",
+        apy7dPct: "Above 8% a stablecoin yield usually pays for extra risk; above 15% it rarely comes free.",
+        apySpikePp: "A 7-day yield more than 1 point away from today's is moving; more than 3 points away, the 7-day number is no longer a fair picture of the pool."
+      }
+    }
+  ]
+};
+
+// src/contracts/risk-presets.ts
+var limits2 = external_exports.object({ low: external_exports.number().finite(), medium: external_exports.number().finite() }).strict();
+var ruleLimits = external_exports.object(
+  Object.fromEntries(RISK_RULE_IDS.map((id) => [id, limits2.optional()]))
+).strict();
+var riskPresetV1 = external_exports.object({
+  name: external_exports.string().min(1),
+  status: external_exports.enum(["placeholder", "approved"]),
+  note: external_exports.string().min(1),
+  unknownData: external_exports.enum(UNKNOWN_DATA),
+  rules: ruleLimits,
+  reasons: external_exports.object(
+    Object.fromEntries(RISK_RULE_IDS.map((id) => [id, external_exports.string().min(1).optional()]))
+  ).strict()
+}).strict();
+var riskPresetsV1 = external_exports.object({ schema: external_exports.literal("risk-presets.v1"), presets: external_exports.array(riskPresetV1).min(1) }).strict();
+
+// src/core/risk-presets.ts
+function loadPresets(json) {
+  const parsed = riskPresetsV1.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(`The risk presets are not a valid risk-presets.v1: ${issues.join("; ")}`);
+  }
+  return parsed.data.presets;
+}
+var RISK_PRESETS = loadPresets(risk_presets_default);
+function riskPreset(name) {
+  return RISK_PRESETS.find((preset) => preset.name === name);
+}
+function presetValue(preset) {
+  return { preset: preset.name, unknownData: preset.unknownData, rules: preset.rules };
+}
+
+// src/core/risk-value.ts
+var VALUE_KEYS = ["preset", "unknownData", "rules"];
+var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var hasExactKeys = (value, keys) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+function isEmptyRiskRules(value) {
+  return isObject(value) && Object.keys(value).length === 0;
+}
+function limitsRule(label, rule, low, medium) {
+  const out = (why) => ({
+    code: "OUT_OF_RANGE",
+    message: `${label}: ${rule.id} ${why}; got low ${String(low)}, medium ${String(medium)}.`
+  });
+  if (rule.direction === "atLeast" && low < medium) {
+    return out("needs a Low limit at least its Medium limit");
+  }
+  if (rule.direction === "atMost" && low > medium) {
+    return out("needs a Low limit at most its Medium limit");
+  }
+  for (const limit of [low, medium]) {
+    if (rule.whole && !Number.isInteger(limit)) {
+      return out("needs whole numbers");
+    }
+    if (rule.min !== void 0 && limit < rule.min) {
+      return out(`needs limits of ${String(rule.min)} or more`);
+    }
+    if (rule.max !== void 0 && limit > rule.max) {
+      return out(`needs limits of at most ${String(rule.max)}`);
+    }
+  }
+  return void 0;
+}
+function rulesRule(label, rules) {
+  if (!isObject(rules)) {
+    return { code: "WRONG_TYPE", message: `${label}: rules must be an object of rules.` };
+  }
+  const entries = Object.entries(rules);
+  const unknownId = entries.find(([id]) => riskRule(id) === void 0);
+  if (unknownId !== void 0) {
+    return { code: "NOT_AN_OPTION", message: `${label}: "${unknownId[0]}" is not a risk rule.` };
+  }
+  const badShape = entries.find(
+    ([, limits3]) => !isObject(limits3) || !hasExactKeys(limits3, ["low", "medium"]) || typeof limits3.low !== "number" || typeof limits3.medium !== "number" || !Number.isFinite(limits3.low) || !Number.isFinite(limits3.medium)
+  );
+  if (badShape !== void 0) {
+    return {
+      code: "WRONG_TYPE",
+      message: `${label}: ${badShape[0]} must be { low, medium }, both finite numbers.`
+    };
+  }
+  if (entries.length === 0) {
+    return { code: "OUT_OF_RANGE", message: `${label}: give at least one rule.` };
+  }
+  for (const [id, limits3] of entries) {
+    const { low, medium } = limits3;
+    const broken = limitsRule(label, riskRule(id), low, medium);
+    if (broken !== void 0) {
+      return broken;
+    }
+  }
+  return void 0;
+}
+function riskRulesRule(label, value) {
+  if (!isObject(value)) {
+    return { code: "WRONG_TYPE", message: `${label} must be an object.` };
+  }
+  if (isEmptyRiskRules(value)) {
+    return void 0;
+  }
+  if (!hasExactKeys(value, VALUE_KEYS)) {
+    return {
+      code: "WRONG_TYPE",
+      message: `${label} must have exactly preset, unknownData and rules (or be {} for none).`
+    };
+  }
+  const { preset, unknownData } = value;
+  if (preset !== null && typeof preset !== "string") {
+    return { code: "WRONG_TYPE", message: `${label}: preset must be a preset name or null.` };
+  }
+  if (typeof preset === "string" && riskPreset(preset) === void 0) {
+    return { code: "NOT_AN_OPTION", message: `${label}: "${preset}" is not a preset.` };
+  }
+  if (typeof unknownData !== "string") {
+    return { code: "WRONG_TYPE", message: `${label}: unknownData must be high or exclude.` };
+  }
+  if (!UNKNOWN_DATA.includes(unknownData)) {
+    return {
+      code: "NOT_AN_OPTION",
+      message: `${label}: unknownData "${unknownData}" is not one of ${UNKNOWN_DATA.join(", ")}.`
+    };
+  }
+  return rulesRule(label, value.rules);
+}
+function riskRulesAreSet(value) {
+  return riskRulesRule("riskRules", value) === void 0 && !isEmptyRiskRules(value);
+}
+function highCapRule(label, value) {
+  if (typeof value !== "number") {
+    return { code: "WRONG_TYPE", message: `${label} must be a number.` };
+  }
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${label} must be from 0 to 100; got ${String(value)}.`
+    };
+  }
+  return void 0;
+}
+
+// src/core/mandate-fields.ts
+var ASSET = /^[A-Z0-9.]{2,12}$/;
+var ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function firstRepeat(items, key) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of items) {
+    const k = key(item);
+    if (k === null) {
+      continue;
+    }
+    if (seen.has(k)) {
+      return item;
+    }
+    seen.add(k);
+  }
+  return void 0;
+}
+var isString = (value) => typeof value === "string";
+var isWhole = (value) => Number.isFinite(value) && Number.isInteger(value) && value >= 0;
+var isShare = (value) => Number.isFinite(value) && value > 0 && value <= 100;
+var isPoints = (value) => Number.isFinite(value) && value >= 0;
+var MAX_DAYS = 36500;
+var isDays = (value) => isWhole(value) && value <= MAX_DAYS;
+function isCuratorShape(item) {
+  if (!isPlainObject(item)) {
+    return false;
+  }
+  const keysOk = Object.keys(item).every((key) => key === "name" || key === "address");
+  const address = item.address;
+  return keysOk && isString(item.name) && (address === null || isString(address));
+}
+function assetListRule(field, items) {
+  if (items.length === 0 && field.required) {
+    return { code: "MISSING", message: `${field.label}: name at least one coin.` };
+  }
+  const bad = items.find((item) => !ASSET.test(item));
+  if (bad !== void 0) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label}: "${bad}" is not a coin code (2 to 12 capital letters, digits or dots, like USDC).`
+    };
+  }
+  const repeat = firstRepeat(items, (item) => item);
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
+}
+function chainListRule(field, items) {
+  if (items.length === 0 && field.required) {
+    return { code: "MISSING", message: `${field.label}: name at least one network.` };
+  }
+  const values = (field.options ?? []).map((option) => option.value);
+  const bad = items.find((item) => !values.includes(item));
+  if (bad !== void 0) {
+    return {
+      code: "NOT_AN_OPTION",
+      message: `${field.label}: "${bad}" is not one of ${values.join(", ")}.`
+    };
+  }
+  const repeat = firstRepeat(items, (item) => item);
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
+}
+function textListRule(field, items, noRepeats) {
+  if (items.some((item) => item === "")) {
+    return { code: "OUT_OF_RANGE", message: `${field.label}: an entry is empty.` };
+  }
+  const repeat = noRepeats ? firstRepeat(items, (item) => item.toLowerCase()) : void 0;
+  if (repeat !== void 0) {
+    return { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
+  }
+  const unknown = field.id === "bannedProtocols" ? items.find((item) => !isKnownProtocolName(item)) : void 0;
+  return unknown === void 0 ? void 0 : {
+    code: "NOT_AN_OPTION",
+    message: `${field.label}: "${unknown}" is not a protocol this tool knows; write it as brava_markets shows the pool's project, like aave-v3 or sparklend.`
+  };
+}
+function curatorListRule(field, items) {
+  if (items.some((item) => item.name === "")) {
+    return { code: "OUT_OF_RANGE", message: `${field.label}: a curator has no name.` };
+  }
+  const bad = items.find((item) => item.address !== null && !ADDRESS.test(item.address));
+  if (bad !== void 0) {
+    return {
+      code: "BAD_ADDRESS",
+      message: `${field.label}: the address of ${bad.name} is not 0x followed by 40 hex digits.`
+    };
+  }
+  const byName = firstRepeat(items, (item) => item.name.toLowerCase());
+  const byAddress = firstRepeat(items, (item) => item.address?.toLowerCase() ?? null);
+  const repeat = byName ?? byAddress;
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: ${repeat.name} is listed twice.` };
+}
+function capMapRule(field, caps, allowed) {
+  const entries = Object.entries(caps);
+  if (entries.some(([, value]) => typeof value !== "number")) {
+    return { code: "WRONG_TYPE", message: `${field.label}: every limit must be a number.` };
+  }
+  const outside = entries.find(([, value]) => !isShare(value));
+  if (outside !== void 0) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label}: ${outside[0]} must be more than 0% and at most 100%; got ${String(outside[1])}.`
+    };
+  }
+  const notAllowed = entries.find(([key]) => !allowed.includes(key));
+  return notAllowed === void 0 ? void 0 : {
+    code: "NOT_ALLOWED",
+    message: `${field.label}: ${notAllowed[0]} is not in the allowed list.`
+  };
+}
+function numberRule(field, value) {
+  const fits = field.type === "pct" ? isShare(value) : field.type === "pp" ? isPoints(value) : field.type === "days" ? isDays(value) : isWhole(value);
+  if (fits) {
+    return void 0;
+  }
+  const need = field.type === "pct" ? "more than 0 and at most 100" : field.type === "pp" ? "a finite number, 0 or more" : field.type === "days" ? `a whole number from 0 to ${String(MAX_DAYS)} (100 years)` : "a whole number, 0 or more";
+  return {
+    code: "OUT_OF_RANGE",
+    message: `${field.label} must be ${need}; got ${String(value)}.`
+  };
+}
+var wrongType = (field, need) => ({
+  code: "WRONG_TYPE",
+  message: `${field.label} must be ${need}.`
+});
+function listRule(field, items) {
+  if (field.type === "curatorList") {
+    if (!items.every(isCuratorShape)) {
+      return wrongType(field, "a list of { name, address } entries (address may be null)");
+    }
+    return curatorListRule(field, items);
+  }
+  if (!items.every(isString)) {
+    return wrongType(field, "a list of texts");
+  }
+  if (field.type === "assetList") {
+    return assetListRule(field, items);
+  }
+  if (field.type === "chainList") {
+    return chainListRule(field, items);
+  }
+  return textListRule(field, items, field.type === "textList");
+}
+function fieldRule(field, value, allowed = []) {
+  if (value === void 0 || value === null) {
+    return field.required ? { code: "MISSING", message: `${field.label} is missing.` } : void 0;
+  }
+  switch (field.type) {
+    case "assetList":
+    case "chainList":
+    case "textList":
+    case "curatorList":
+    case "noteList":
+      return Array.isArray(value) ? listRule(field, value) : wrongType(field, "a list");
+    case "capMap":
+      return isPlainObject(value) ? capMapRule(field, value, allowed) : wrongType(field, "an object of limits");
+    case "usd":
+    case "pct":
+    case "pp":
+    case "days":
+      return typeof value === "number" ? numberRule(field, value) : wrongType(field, "a number");
+    case "window": {
+      if (!isString(value)) {
+        return wrongType(field, "a text");
+      }
+      const values = (field.options ?? []).map((option) => option.value);
+      return values.includes(value) ? void 0 : {
+        code: "NOT_AN_OPTION",
+        message: `${field.label}: "${value}" is not one of ${values.join(", ")}.`
+      };
+    }
+    case "boolean":
+      return typeof value === "boolean" ? void 0 : wrongType(field, "true or false");
+    case "riskRules":
+      return riskRulesRule(field.label, value);
+    case "highCap":
+    case "lowFloor":
+      return highCapRule(field.label, value);
+  }
+}
+function dependencyRule(field, fields) {
+  const value = fields[field.id];
+  if (!RISK_SHARE_TYPES.includes(field.type) || field.dependsOn === null || value === void 0 || value === null) {
+    return void 0;
+  }
+  return riskRulesAreSet(fields[field.dependsOn]) ? void 0 : {
+    code: "NOT_ALLOWED",
+    message: `${field.label} can only be set when valid risk rules are set.`
+  };
+}
+function allowedKeys(field, fields) {
+  if (field.dependsOn === null) {
+    return [];
+  }
+  const dependency = catalogField(field.dependsOn);
+  const value = fields[field.dependsOn];
+  if (dependency === void 0 || fieldRule(dependency, value) !== void 0) {
+    return [];
+  }
+  return Array.isArray(value) ? value.filter(isString) : [];
+}
+function fieldProblems(fields) {
+  const problems = [];
+  for (const field of CATALOG_FIELDS) {
+    const broken = fieldRule(field, fields[field.id], allowedKeys(field, fields)) ?? dependencyRule(field, fields);
+    if (broken !== void 0) {
+      problems.push({ field: field.id, ...broken });
+    }
+  }
+  return problems;
+}
+
+// src/core/mandate-hash.ts
+import { createHash } from "crypto";
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  if (typeof value === "object" && value !== null) {
+    const record = value;
+    const entries = Object.keys(record).sort().filter((key) => record[key] !== void 0).map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+function mandateHash(client, fields) {
+  return createHash("sha256").update(canonicalJson({ client, fields })).digest("hex");
+}
+
+// src/core/mandate-validate.ts
+var IDENTITY_KEYS = [
+  "schema",
+  "client",
+  "version",
+  "status",
+  "reason",
+  "basedOn",
+  "confirmedBy",
+  "confirmedAt",
+  "confirmationWords",
+  "hash"
+];
+var CONFIRMATION_KEYS = ["confirmedBy", "confirmedAt", "confirmationWords"];
+var KNOWN_TOP_KEYS = [...IDENTITY_KEYS, "fields"];
+var badIdentity = (field, message) => ({
+  field,
+  code: "BAD_IDENTITY",
+  message
+});
+function breaksStatusRule(status, value) {
+  if (status === "draft") {
+    return value !== null;
+  }
+  if (status === "active" || status === "superseded") {
+    return value === null;
+  }
+  return false;
+}
+function identityProblems(doc) {
+  const shape = mandateV1.shape;
+  const problems = [];
+  for (const key of IDENTITY_KEYS) {
+    const value = doc[key];
+    if (!shape[key].safeParse(value).success) {
+      problems.push(badIdentity(key, `${key} is missing or not what mandate.v1 allows.`));
+      continue;
+    }
+    if (CONFIRMATION_KEYS.includes(key) && breaksStatusRule(doc.status, value)) {
+      problems.push(
+        badIdentity(
+          key,
+          doc.status === "draft" ? `${key} must be null on a draft.` : `${key} must be set on a confirmed version.`
+        )
+      );
+    }
+  }
+  if (!isPlainObject(doc.fields)) {
+    problems.push(badIdentity("fields", "fields must be an object of the catalog fields."));
+  }
+  return problems;
+}
+function unknownKeys(record, known) {
+  return Object.keys(record).filter((key) => !known.includes(key)).sort().map((key) => ({ field: key, code: "UNKNOWN_FIELD", message: `${key} is not a known field.` }));
+}
+function mandateProblems(doc) {
+  const problems = identityProblems(doc);
+  const fields = doc.fields;
+  if (isPlainObject(fields)) {
+    problems.push(...fieldProblems(fields));
+    const known = CATALOG_FIELDS.map((field) => field.id);
+    problems.push(...unknownKeys(fields, known));
+  }
+  problems.push(...unknownKeys(doc, KNOWN_TOP_KEYS));
+  if (problems.length > 0 || !isPlainObject(fields)) {
+    return problems;
+  }
+  const expected = mandateHash(doc.client, fields);
+  return expected === doc.hash ? [] : [
+    {
+      field: "hash",
+      code: "HASH_MISMATCH",
+      message: `The hash does not match the content: a value was changed without a new version (expected ${expected}).`
+    }
+  ];
+}
+
+// src/core/mandate-policy.ts
+var WINDOW_DAYS = { "7d": 7, "30d": 30 };
+var listOrAbsent = (list) => list && list.length > 0 ? list : void 0;
+var perOrAbsent = (map) => map && Object.keys(map).length > 0 ? { per: map } : void 0;
+function riskOf(fields) {
+  const rules = fields.riskRules;
+  if (!rules || !("unknownData" in rules)) {
+    return void 0;
+  }
+  const { maxHighPct, minLowPct } = fields;
+  return {
+    unknownData: rules.unknownData,
+    ...maxHighPct === null || maxHighPct === void 0 ? {} : { maxHighPct },
+    ...typeof minLowPct === "number" ? { minLowPct } : {}
+  };
+}
+function toPolicy(fields) {
+  const curators = (fields.bannedCurators ?? []).flatMap(
+    (curator) => curator.address === null ? [] : [curator.address]
+  );
+  const bannedProtocols = listOrAbsent(fields.bannedProtocols);
+  const bannedCurators = listOrAbsent(curators);
+  const chain = perOrAbsent(fields.maxPerChainPct);
+  const asset = perOrAbsent(fields.maxPerAssetPct);
+  const risk = riskOf(fields);
+  const { maxPaybackDays, maxMoveCostPct, minWithdrawableUsd, minApyPct } = fields;
+  return {
+    universe: {
+      assets: fields.allowedAssets,
+      chains: fields.allowedChains,
+      ...bannedProtocols ? { bannedProtocols } : {},
+      ...bannedCurators ? { bannedCurators } : {},
+      minPoolTvlUsd: fields.minPoolTvlUsd,
+      ...typeof minWithdrawableUsd === "number" ? { minWithdrawableUsd } : {},
+      ...typeof minApyPct === "number" ? { minApyPct } : {}
+    },
+    caps: {
+      pool: { any: fields.maxPerPoolPct },
+      protocol: { any: fields.maxPerProtocolPct },
+      ...chain ? { chain } : {},
+      ...asset ? { asset } : {}
+    },
+    rebalance: {
+      yieldWindowDays: WINDOW_DAYS[fields.yieldWindow],
+      minGainPp: fields.minNetGainPp,
+      minDaysBetweenMoves: fields.minDaysBetweenMoves,
+      breachForcesMove: fields.breachForcesMove,
+      ...typeof maxPaybackDays === "number" ? { maxPaybackDays } : {},
+      ...typeof maxMoveCostPct === "number" ? { maxMoveCostPct } : {}
+    },
+    ...risk ? { risk } : {}
+  };
+}
+
+// src/use-cases/shared/decision-files.ts
+var readableWeights = (list) => decisionProposal(list).ok;
+var FILE_FLAGS = [
+  { field: "mandate", flag: "--mandate", from: "brava-treasury mandate set" },
+  { field: "snapshot", flag: "--snapshot", from: "brava-treasury snapshot" },
+  { field: "proposal", flag: "--proposal", from: "brava-treasury decide" },
+  { field: "grades", flag: "--grades", from: "brava-treasury grade" }
+];
+var MAX_PROBLEMS_SHOWN = 3;
+function readMandate(text2, file) {
+  let json;
+  try {
+    json = JSON.parse(text2);
+  } catch {
+    return { ok: false, reason: "it is not JSON" };
+  }
+  const check = `run brava-treasury mandate check --mandate ${file}`;
+  if (!isPlainObject(json)) {
+    return { ok: false, reason: "it is not a mandate.v1 object", next: check };
+  }
+  const problems = mandateProblems(json);
+  if (problems.length > 0) {
+    const shown2 = problems.slice(0, MAX_PROBLEMS_SHOWN).map((p) => `${p.field}: ${p.message.replace(/\.$/, "")}`);
+    const more = problems.length - shown2.length;
+    const list = [...shown2, ...more > 0 ? [`and ${String(more)} more`] : []].join("; ");
+    return {
+      ok: false,
+      reason: `it is not a mandate.v1 file that mandate check accepts: ${list}`,
+      next: `${check} and fix it with mandate set (a hand-edited file: copy the right kept version back)`
+    };
+  }
+  if (json.status !== "active") {
+    return {
+      ok: false,
+      reason: `it is a ${String(json.status)} version (version ${String(json.version)}), not the client's policy`,
+      next: json.status === "draft" ? `${check}; a draft needs the client's confirmation (mandate set with a confirmation) before it is the policy` : `${check}; use the active mandate.json, not a superseded version`
     };
   }
   return {
     ok: true,
-    payload: {
-      workspaceId: args.workspaceId,
-      strategyId: args.strategyId,
-      weights: {
-        slots: weights.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
-      },
-      movements: []
+    value: { policy: toPolicy(json.fields), hash: String(json.hash) }
+  };
+}
+function parse(text2, shape) {
+  let json;
+  try {
+    json = JSON.parse(text2);
+  } catch {
+    return { ok: false, reason: "it is not JSON" };
+  }
+  const parsed = shape.safeParse(json);
+  if (parsed.success) {
+    return { ok: true, value: parsed.data };
+  }
+  const reason = parsed.error.issues.map((issue) => `${issue.path.join(".") || "the file"}: ${issue.message}`).join("; ");
+  return { ok: false, reason };
+}
+function utcDay(time) {
+  if (typeof time !== "string") {
+    return void 0;
+  }
+  const ms = Date.parse(time);
+  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : void 0;
+}
+function readGrades(text2, expect) {
+  const parsed = parse(text2, gradeOutput);
+  if (!parsed.ok) {
+    return { ok: false, reason: `it is not a grade.output.v1 answer: ${parsed.reason}` };
+  }
+  const grades2 = parsed.value;
+  const regrade = "run brava-treasury grade with the active mandate and today's markets.json";
+  if (grades2.mandate.hash !== expect.hash) {
+    return {
+      ok: false,
+      reason: `it was made from another mandate version (hash ${grades2.mandate.hash}, the mandate's is ${expect.hash})`,
+      next: regrade
+    };
+  }
+  const gradedOn = utcDay(grades2.now);
+  if (gradedOn === void 0) {
+    return { ok: false, reason: `its now (${grades2.now}) is not a real time`, next: regrade };
+  }
+  const nowDay = expect.now === void 0 ? void 0 : utcDay(expect.now);
+  if (expect.snapshotAsOf !== void 0) {
+    const snapshotOn = utcDay(expect.snapshotAsOf);
+    if (nowDay !== void 0 && snapshotOn !== void 0 && snapshotOn !== nowDay) {
+      return {
+        ok: false,
+        reason: `the snapshot holds for ${snapshotOn} (UTC), not for the day of --now (${nowDay})`,
+        next: "save today's Brava answers again, rebuild the snapshot, then run brava-treasury grade on today's markets.json"
+      };
+    }
+    if (snapshotOn !== gradedOn) {
+      return {
+        ok: false,
+        reason: `it was made on ${gradedOn} (UTC), but the snapshot holds for ${snapshotOn ?? `an unreadable time (${JSON.stringify(expect.snapshotAsOf)})`}`,
+        next: `${regrade}, on the same UTC day as the snapshot`
+      };
+    }
+  }
+  if (expect.now !== void 0) {
+    const nowOn = utcDay(expect.now);
+    if (nowOn !== gradedOn) {
+      return {
+        ok: false,
+        reason: `it was made on ${gradedOn} (UTC), not on the day of --now (${nowOn ?? expect.now})`,
+        next: `${regrade}, on the UTC day of --now`
+      };
+    }
+  }
+  const ambiguous = new Set(
+    grades2.notes.filter((note) => note.code === "DUPLICATE_POOL").map((note) => note.pool)
+  );
+  const missingGrade = grades2.unknownData === "exclude" ? "excluded" : "high";
+  const byPool = /* @__PURE__ */ new Map();
+  for (const graded of grades2.pools) {
+    if (byPool.has(graded.pool)) {
+      return { ok: false, reason: `the pool ${graded.pool} is listed twice`, next: regrade };
+    }
+    byPool.set(graded.pool, ambiguous.has(graded.pool) ? missingGrade : graded.grade);
+  }
+  return { ok: true, value: byPool };
+}
+function readOrUndefined(reader, path2) {
+  try {
+    return reader.readText(path2);
+  } catch {
+    return void 0;
+  }
+}
+function readDecisionFiles(label, paths, reader) {
+  const wanted = FILE_FLAGS.filter((file) => paths[file.field] !== void 0);
+  const read = wanted.map((file) => ({
+    ...file,
+    text: readOrUndefined(reader, paths[file.field] ?? "")
+  }));
+  const missing = read.filter((file) => file.text === void 0);
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${label} cannot find the files for ${missing.map((f) => f.flag).join(", ")}.`,
+        missing: missing.map((f) => f.flag),
+        next: `create them first: ${missing.map((f) => `${f.flag} with ${f.from}`).join("; ")}`
+      })
+    };
+  }
+  const text2 = (field) => read.find((file) => file.field === field)?.text ?? "";
+  const mandate = readMandate(text2("mandate"), paths.mandate);
+  const snapshotJson = parse(text2("snapshot"), snapshotOutput);
+  const snapshot = snapshotJson.ok ? decisionSnapshot(snapshotJson.value) : snapshotJson;
+  const proposalJson = paths.proposal === void 0 ? void 0 : parse(text2("proposal"), proposalFile);
+  const proposal = proposalJson?.ok ? decisionProposal(proposalJson.value.weights) : proposalJson;
+  const results = [
+    { flag: "--mandate", result: mandate },
+    { flag: "--snapshot", result: snapshot },
+    { flag: "--proposal", result: proposal }
+  ];
+  const invalid3 = results.flatMap(
+    ({ flag, result }) => result && !result.ok ? [{ flag, reason: result.reason, next: result.next }] : []
+  );
+  if (invalid3.length > 0 || !mandate.ok || !snapshot.ok || proposal && !proposal.ok) {
+    const plain = invalid3.filter((f) => f.next === void 0).map((f) => f.flag);
+    const steps = [
+      ...plain.length > 0 ? [`fix ${plain.join(" ")}: each must be a JSON file of the right shape`] : [],
+      ...invalid3.flatMap((f) => f.next === void 0 ? [] : [`for ${f.flag}, ${f.next}`])
+    ];
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${label} cannot read ${invalid3.map((f) => `${f.flag} (${f.reason})`).join(", ")}.`,
+        missing: invalid3.map((f) => f.flag),
+        next: steps.join("; ")
+      })
+    };
+  }
+  const { policy, hash } = mandate.value;
+  let pools = snapshot.value.pools;
+  if (policy.risk !== void 0 && paths.grades === void 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${label} needs --grades: the mandate has risk rules, so every pool needs its grade.`,
+        missing: ["--grades"],
+        next: "run brava-treasury grade --mandate <the mandate> --markets <markets.json> --now <time> --out grades.json, then pass --grades grades.json"
+      })
+    };
+  }
+  if (paths.grades !== void 0) {
+    const snapshotAsOf = snapshotJson.ok ? snapshotJson.value.asOf : void 0;
+    const grades2 = readGrades(text2("grades"), { hash, snapshotAsOf, now: paths.now });
+    if (!grades2.ok) {
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `${label} cannot read --grades (${grades2.reason}).`,
+          missing: ["--grades"],
+          next: grades2.next ?? "fix --grades: it must be the grade answer, saved as it came"
+        })
+      };
+    }
+    const risk = policy.risk;
+    if (risk !== void 0) {
+      const unlisted = risk.unknownData === "exclude" ? "excluded" : "high";
+      pools = pools.map((pool) => ({ ...pool, grade: grades2.value.get(pool.pool) ?? unlisted }));
+    }
+  }
+  return {
+    ok: true,
+    files: {
+      policy,
+      portfolio: snapshot.value.portfolio,
+      pools,
+      proposal: proposal?.ok ? proposal.value : void 0
     }
   };
 }
 
-// src/use-cases/save-inputs.ts
-function readDecision(json, path2) {
-  const file = json.read(path2);
-  if (!file.ok && file.problem === "missing") {
-    return {
-      ok: false,
-      error: makeError("MISSING_INPUT", {
-        message: `No decision file at ${path2}.`,
-        missing: ["--decision"],
-        next: "run decide and save its answer to that file, then run this command again"
-      })
-    };
-  }
-  if (!file.ok && file.problem === "unreadable") {
-    return {
-      ok: false,
-      error: makeError("INVALID_INPUT", {
-        message: `The decision file at ${path2} exists but cannot be read.`,
-        missing: ["--decision"],
-        next: "pass a decision file this tool may read"
-      })
-    };
-  }
-  const parsed = file.ok ? decideOutput.safeParse(file.value) : null;
-  if (parsed === null || !parsed.success) {
-    return {
-      ok: false,
-      error: makeError("INVALID_INPUT", {
-        message: `${path2} is not a decide.output.v1 answer.`,
-        missing: ["--decision"],
-        next: "pass the decide answer exactly as the command printed it"
-      })
-    };
-  }
-  return { ok: true, decision: parsed.data };
-}
-function readChanges(reader, path2, workspaceId, flag) {
-  const read = reader.read(path2, workspaceId);
-  if (read.ok) {
-    return read;
-  }
-  const fetchAgain = "call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, then run this command again";
-  switch (read.problem) {
-    case "missing":
-      return {
-        ok: false,
-        error: makeError("MISSING_INPUT", {
-          message: `No brava_account answer at ${path2}.`,
-          missing: [flag],
-          next: fetchAgain
-        })
-      };
-    case "changes_not_included":
-      return {
-        ok: false,
-        error: makeError("MISSING_INPUT", {
-          message: `The brava_account answer at ${path2} does not list the changes of workspace ${workspaceId}, so a waiting change cannot be ruled out.`,
-          missing: [flag],
-          next: fetchAgain
-        })
-      };
-    case "changes_over_budget":
-      return {
-        ok: false,
-        error: makeError("MISSING_INPUT", {
-          message: `The brava_account answer at ${path2} lists only part of the changes of workspace ${workspaceId} (unavailable says targets_budget: at most 10 per call), so a waiting change cannot be ruled out.`,
-          missing: [flag],
-          next: "if that answer named only this workspace (workspaceIds), stop: more than 10 changes are waiting there, and the Lead asks the client to sign or discard them; otherwise call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, and run this command again"
-        })
-      };
-    case "changes_incomplete":
-      return {
-        ok: false,
-        error: makeError("MISSING_INPUT", {
-          message: `The brava_account answer at ${path2} could not read all the changes of workspace ${workspaceId} (it says so under unavailable), so a waiting change cannot be ruled out.`,
-          missing: [flag],
-          next: fetchAgain
-        })
-      };
-    case "unreadable":
-      return {
-        ok: false,
-        error: makeError("INVALID_INPUT", {
-          message: `The file at ${path2} exists but cannot be read.`,
-          missing: [flag],
-          next: `pass a ${flag} file this tool may read`
-        })
-      };
-    case "workspace_not_found":
-      return {
-        ok: false,
-        error: makeError("INVALID_INPUT", {
-          message: `The brava_account answer at ${path2} has no workspace ${workspaceId}.`,
-          missing: ["--workspace"],
-          next: "pass the workspace id as brava_account lists it, or read brava_account for that workspace"
-        })
-      };
-    default:
-      return {
-        ok: false,
-        error: makeError("INVALID_INPUT", {
-          message: `${path2} is not a whole brava_account answer (data, meta and unavailable) this tool can read.`,
-          missing: [flag],
-          next: fetchAgain
-        })
-      };
-  }
-}
-
-// src/use-cases/build-write-payload.ts
-function runToWeights(request, deps) {
-  const checked = checkInput("to-weights", toWeightsInput, request);
+// src/use-cases/comply.ts
+function runComply(request, deps) {
+  const checked = checkInput("comply", complyInput, request);
   if (!checked.ok) {
     return checked.error;
   }
-  const { decision: decisionPath, account, workspace, strategy } = checked.input;
-  const decision = readDecision(deps.json, decisionPath);
-  if (!decision.ok) {
-    return decision.error;
+  const read = readDecisionFiles("comply", checked.input, deps.reader);
+  if (!read.ok) {
+    return read.error;
   }
-  const changes = readChanges(deps.changes, account, workspace, "--account");
-  if (!changes.ok) {
-    return changes.error;
-  }
-  const built = buildWritePayload({
-    decision: decision.decision,
-    workspaceId: workspace,
-    strategyId: strategy,
-    changes: changes.changes
-  });
-  if (!built.ok) {
-    return built.error;
-  }
-  return checkOutput("to-weights", toWeightsOutput, {
-    schema: "to-weights.output.v1",
+  const { policy, portfolio, pools } = read.files;
+  const result = checkHoldings(policy, portfolio.holdings, poolsAtPolicyWindow(policy, pools));
+  return checkOutput("comply", complyOutput, {
+    schema: "comply.output.v1",
     ok: true,
-    payload: built.payload
+    pass: result.pass,
+    rules: result.rules
   });
 }
 
-// src/core/round.ts
-function round(value, decimals) {
-  const abs = Math.abs(value);
-  const sign = value < 0 ? -1 : 1;
-  const text = String(abs);
-  const scaled = text.includes("e") ? Number((abs * 10 ** decimals).toPrecision(15)) : Number(`${text}e${decimals}`);
-  if (scaled >= Number.MAX_SAFE_INTEGER) {
-    return value;
+// src/core/rational-lp.ts
+var ZERO = BigInt(0);
+var ONE = BigInt(1);
+function abs(a) {
+  return a < ZERO ? -a : a;
+}
+function gcd(a, b) {
+  let x = abs(a);
+  let y = abs(b);
+  while (y !== ZERO) {
+    [x, y] = [y, x % y];
   }
-  const shiftedBack = text.includes("e") ? Math.round(scaled) / 10 ** decimals : Number(`${Math.round(scaled)}e-${decimals}`);
-  const rounded = shiftedBack * sign;
-  return rounded === 0 ? 0 : rounded;
+  return x;
+}
+function normalise(row) {
+  let g = ZERO;
+  for (const v of row) {
+    if (v !== ZERO) {
+      g = gcd(g, v);
+      if (g === ONE) {
+        return;
+      }
+    }
+  }
+  if (g > ONE) {
+    for (let j = 0; j < row.length; j++) {
+      row[j] = row[j] / g;
+    }
+  }
+}
+function eliminate(target, source, p, f) {
+  for (let j = 0; j < target.length; j++) {
+    const s = source[j];
+    const t = target[j];
+    if (s === ZERO) {
+      if (t !== ZERO) {
+        target[j] = t * p;
+      }
+    } else {
+      target[j] = t * p - s * f;
+    }
+  }
+  normalise(target);
+}
+var Tableau = class {
+  rows = [];
+  basic = [];
+  /** Columns at or after this index are artificial: they may leave the basis but never enter it. */
+  artificialFrom = 0;
+  width = 0;
+  objective = [];
+  /** The right-hand side of a row. */
+  rhs(r) {
+    const row = this.rows[r];
+    return row[this.width];
+  }
+  pivot(r, c) {
+    const pivotRow = this.rows[r];
+    if (pivotRow[c] < ZERO) {
+      for (let j = 0; j < pivotRow.length; j++) {
+        pivotRow[j] = -pivotRow[j];
+      }
+    }
+    normalise(pivotRow);
+    const p = pivotRow[c];
+    for (let k = 0; k < this.rows.length; k++) {
+      const row = this.rows[k];
+      const f2 = row[c];
+      if (k !== r && f2 !== ZERO) {
+        eliminate(row, pivotRow, p, f2);
+      }
+    }
+    const f = this.objective[c];
+    if (f !== ZERO) {
+      const source = [...pivotRow.slice(0, this.width), ZERO, pivotRow[this.width]];
+      eliminate(this.objective, source, p, f);
+    }
+    this.basic[r] = c;
+  }
+  /** Runs the simplex method to the optimum of `objective` (bounded in every use here). */
+  run() {
+    for (; ; ) {
+      let enter = -1;
+      for (let j = 0; j < this.artificialFrom; j++) {
+        if (this.objective[j] < ZERO) {
+          enter = j;
+          break;
+        }
+      }
+      if (enter < 0) {
+        return;
+      }
+      let leave = -1;
+      for (let r = 0; r < this.rows.length; r++) {
+        const a = this.rows[r][enter];
+        if (a <= ZERO) {
+          continue;
+        }
+        if (leave < 0) {
+          leave = r;
+          continue;
+        }
+        const best = this.rows[leave];
+        const left = this.rhs(r) * best[enter];
+        const right = this.rhs(leave) * a;
+        if (left < right || left === right && this.basic[r] < this.basic[leave]) {
+          leave = r;
+        }
+      }
+      if (leave < 0) {
+        return;
+      }
+      this.pivot(leave, enter);
+    }
+  }
+};
+function phaseOne(count, total, groups) {
+  if (total < ZERO) {
+    return null;
+  }
+  const rows = [
+    { members: Array.from({ length: count }, (_, k) => k), sign: 0, rhs: total }
+  ];
+  for (const group of groups) {
+    if (group.max !== void 0) {
+      if (group.max < ZERO) {
+        return null;
+      }
+      if (group.members.length > 0 && group.max < total) {
+        rows.push({ members: group.members, sign: 1, rhs: group.max });
+      }
+    }
+    if (group.min !== void 0 && group.min > ZERO) {
+      if (group.members.length === 0 || group.min > total) {
+        return null;
+      }
+      rows.push({ members: group.members, sign: -1, rhs: group.min });
+    }
+  }
+  if (count === 0) {
+    return total === ZERO ? new Tableau() : null;
+  }
+  const extras = rows.filter((row) => row.sign !== 0).length;
+  const artificials = rows.filter((row) => row.sign !== 1).length;
+  const t = new Tableau();
+  t.artificialFrom = count + extras;
+  t.width = count + extras + artificials;
+  let extra = count;
+  let artificial = t.artificialFrom;
+  for (const spec of rows) {
+    const row = new Array(t.width + 1).fill(ZERO);
+    for (const k of spec.members) {
+      row[k] = ONE;
+    }
+    row[t.width] = spec.rhs;
+    if (spec.sign === 1) {
+      row[extra] = ONE;
+      t.basic.push(extra);
+      extra++;
+    } else {
+      if (spec.sign === -1) {
+        row[extra] = -ONE;
+        extra++;
+      }
+      row[artificial] = ONE;
+      t.basic.push(artificial);
+      artificial++;
+    }
+    t.rows.push(row);
+  }
+  const objective = new Array(t.width + 2).fill(ZERO);
+  objective[t.width] = ONE;
+  t.rows.forEach((row, r) => {
+    if (t.basic[r] >= t.artificialFrom) {
+      for (let j = 0; j < t.artificialFrom; j++) {
+        objective[j] = objective[j] - row[j];
+      }
+      objective[t.width + 1] = objective[t.width + 1] - row[t.width];
+    }
+  });
+  t.objective = objective;
+  t.run();
+  if (t.objective[t.width + 1] !== ZERO) {
+    return null;
+  }
+  for (let r = t.rows.length - 1; r >= 0; r--) {
+    if (t.basic[r] < t.artificialFrom) {
+      continue;
+    }
+    const row = t.rows[r];
+    let c = -1;
+    for (let j = 0; j < t.artificialFrom; j++) {
+      if (row[j] !== ZERO) {
+        c = j;
+        break;
+      }
+    }
+    if (c >= 0) {
+      t.pivot(r, c);
+    } else {
+      t.rows.splice(r, 1);
+      t.basic.splice(r, 1);
+    }
+  }
+  return t;
+}
+function feasible(count, total, groups) {
+  return phaseOne(count, total, groups) !== null;
+}
+function maxShare(count, total, groups, which) {
+  const t = phaseOne(count, total, groups);
+  if (t === null) {
+    return null;
+  }
+  if (count === 0) {
+    return { num: ZERO, den: ONE };
+  }
+  const objective = new Array(t.width + 2).fill(ZERO);
+  objective[which] = -ONE;
+  objective[t.width] = ONE;
+  t.objective = objective;
+  const r = t.basic.indexOf(which);
+  if (r >= 0) {
+    const row = t.rows[r];
+    const source = [...row.slice(0, t.width), ZERO, row[t.width]];
+    eliminate(t.objective, source, row[which], -ONE);
+  }
+  t.run();
+  return { num: t.objective[t.width + 1], den: t.objective[t.width] };
+}
+
+// src/core/allocate.ts
+var FULL = 1e4;
+function capHundredths(cap) {
+  return Math.floor(cap * 100 + 1e-9);
+}
+function floorHundredths(floor) {
+  return Math.ceil(floor * 100 - 1e-9);
+}
+function byYield(a, b) {
+  const diff = (b.apyPct ?? 0) - (a.apyPct ?? 0);
+  if (diff !== 0) {
+    return diff;
+  }
+  if (a.pool === b.pool) {
+    return 0;
+  }
+  return a.pool < b.pool ? -1 : 1;
+}
+function lowered(cap, room) {
+  return cap < 100 ? Math.max(0, cap - room) : cap;
+}
+function raised(floor, room) {
+  return floor > 0 ? Math.min(100, floor + room) : floor;
+}
+function limitsOf(policy, ordered, room) {
+  const groups = /* @__PURE__ */ new Map();
+  ordered.forEach((pool, index) => {
+    for (const dimension of CAP_DIMENSIONS) {
+      const cap = capOf(policy, dimension, keyOf(pool, dimension));
+      if (cap === void 0) {
+        continue;
+      }
+      const key = `${dimension}:${groupOf(dimension, keyOf(pool, dimension))}`;
+      const group = groups.get(key) ?? {
+        members: /* @__PURE__ */ new Set(),
+        max: capHundredths(lowered(cap, room))
+      };
+      group.members.add(index);
+      groups.set(key, group);
+    }
+  });
+  const limits3 = [...groups.values()];
+  const maxHighPct = policy.risk?.maxHighPct;
+  if (maxHighPct !== void 0) {
+    const members = /* @__PURE__ */ new Set();
+    ordered.forEach((pool, index) => {
+      if (riskGradeOf(policy, pool) === "high") {
+        members.add(index);
+      }
+    });
+    limits3.push({ members, max: capHundredths(lowered(maxHighPct, room)) });
+  }
+  const minLowPct = policy.risk?.minLowPct;
+  if (minLowPct !== void 0) {
+    const members = /* @__PURE__ */ new Set();
+    ordered.forEach((pool, index) => {
+      if (riskGradeOf(policy, pool) === "low") {
+        members.add(index);
+      }
+    });
+    limits3.push({ members, min: floorHundredths(raised(minLowPct, room)) });
+  }
+  return limits3;
+}
+function placeShares(count, limits3) {
+  const ofPool = Array.from({ length: count }, () => []);
+  limits3.forEach((limit, l) => {
+    for (const k of limit.members) {
+      ofPool[k].push(l);
+    }
+  });
+  const room = (k, left2, used2) => {
+    let r = left2;
+    for (const l of ofPool[k]) {
+      const max = limits3[l].max;
+      if (max !== void 0) {
+        r = Math.min(r, max - used2[l]);
+      }
+    }
+    return Math.max(0, r);
+  };
+  const floorsMet = (used2) => limits3.every((limit, l) => limit.min === void 0 || used2[l] >= limit.min);
+  const give = (shares2, used2, k, h) => {
+    shares2[k] = h;
+    for (const l of ofPool[k]) {
+      used2[l] = used2[l] + h;
+    }
+  };
+  const greedy = (from, left2, shares2, used2) => {
+    for (let k = from; k < count && left2 > 0; k++) {
+      const h = room(k, left2, used2);
+      give(shares2, used2, k, h);
+      left2 -= h;
+    }
+    return left2 === 0 && floorsMet(used2);
+  };
+  const rest = (from, used2) => limits3.map((limit, l) => {
+    const members = [...limit.members].filter((k) => k >= from).map((k) => k - from);
+    const done = used2[l];
+    return {
+      members,
+      ...limit.max !== void 0 ? { max: BigInt(limit.max - done) } : {},
+      ...limit.min !== void 0 ? { min: BigInt(limit.min - done) } : {}
+    };
+  });
+  const canPlace = (from, left2, used2) => greedy(from, left2, new Array(count).fill(0), [...used2]) || feasible(count - from, BigInt(left2), rest(from, used2));
+  const quick = new Array(count).fill(0);
+  if (greedy(0, FULL, quick, new Array(limits3.length).fill(0))) {
+    return quick;
+  }
+  const shares = new Array(count).fill(0);
+  const used = new Array(limits3.length).fill(0);
+  let left = FULL;
+  for (let k = 0; k < count && left > 0; k++) {
+    const after = (h2) => {
+      const next = [...used];
+      for (const l of ofPool[k]) {
+        next[l] = next[l] + h2;
+      }
+      return next;
+    };
+    let h = room(k, left, used);
+    if (!canPlace(k + 1, left - h, after(h))) {
+      const most = maxShare(count - k, BigInt(left), rest(k, used), 0);
+      if (most === null) {
+        return null;
+      }
+      h = Math.min(h, Number(most.num / most.den));
+      if (!canPlace(k + 1, left - h, after(h))) {
+        return null;
+      }
+    }
+    give(shares, used, k, h);
+    left -= h;
+  }
+  return left === 0 && floorsMet(used) ? shares : null;
+}
+function placesAllAsWritten(policy, eligible) {
+  const ordered = [...eligible].sort(byYield);
+  return placeShares(ordered.length, limitsOf(policy, ordered, 0)) !== null;
+}
+function allocate(policy, eligible) {
+  const ordered = [...eligible].sort(byYield);
+  const asWritten = placeShares(ordered.length, limitsOf(policy, ordered, 0));
+  const withRoom = placeShares(ordered.length, limitsOf(policy, ordered, HEADROOM_PP));
+  const smallest = capHundredths(MIN_NEW_POSITION_PCT);
+  const roomOk = withRoom !== null && withRoom.every((h, k) => h === 0 || (asWritten?.[k] ?? 0) > 0 || h >= smallest);
+  const shares = roomOk ? withRoom : asWritten;
+  if (shares === null) {
+    return { ok: false };
+  }
+  const weights = [];
+  ordered.forEach((pool, k) => {
+    const h = shares[k];
+    if (h > 0) {
+      weights.push({ pool: pool.pool, pct: h / 100 });
+    }
+  });
+  return { ok: true, weights };
+}
+
+// src/core/eligibility.ts
+function exclusionOf(policy, pool) {
+  const { universe } = policy;
+  if (pool.status === void 0) {
+    return "UNKNOWN_STATUS";
+  }
+  if (pool.status === "paused") {
+    return "POOL_PAUSED";
+  }
+  if (pool.status === "closed") {
+    return "POOL_CLOSED";
+  }
+  if (!includesNoCase(universe.assets ?? [], pool.asset)) {
+    return "ASSET_NOT_ALLOWED";
+  }
+  if (!includesNoCase(universe.chains ?? [], pool.chain)) {
+    return "CHAIN_NOT_ALLOWED";
+  }
+  if (protocolBanned(universe.bannedProtocols ?? [], pool.protocol)) {
+    return "PROTOCOL_BANNED";
+  }
+  const bannedCurators = universe.bannedCurators ?? [];
+  if (bannedCurators.length > 0) {
+    if (pool.curator === void 0) {
+      return "UNKNOWN_CURATOR";
+    }
+    if (pool.curator !== null && includesNoCase(bannedCurators, pool.curator)) {
+      return "CURATOR_BANNED";
+    }
+  }
+  if (universe.minPoolTvlUsd !== void 0) {
+    if (pool.tvlUsd === void 0) {
+      return "UNKNOWN_TVL";
+    }
+    if (pool.tvlUsd < universe.minPoolTvlUsd) {
+      return "POOL_TOO_SMALL";
+    }
+  }
+  if (universe.minWithdrawableUsd !== void 0) {
+    if (pool.withdrawableUsd === void 0) {
+      return "UNKNOWN_LIQUIDITY";
+    }
+    if (pool.withdrawableUsd < universe.minWithdrawableUsd) {
+      return "LIQUIDITY_TOO_LOW";
+    }
+  }
+  if (pool.apyPct === void 0) {
+    return "UNKNOWN_YIELD";
+  }
+  if (universe.minApyPct !== void 0 && pool.apyPct < universe.minApyPct) {
+    return "APY_TOO_LOW";
+  }
+  if (riskGradeOf(policy, pool) === "excluded") {
+    return "RISK_EXCLUDED";
+  }
+  return void 0;
+}
+function eligiblePools(policy, pools) {
+  const result = { eligible: [], excluded: [] };
+  for (const pool of pools) {
+    const reason = exclusionOf(policy, pool);
+    if (reason === void 0) {
+      result.eligible.push(pool);
+    } else {
+      result.excluded.push({ pool: pool.pool, reason });
+    }
+  }
+  return result;
+}
+
+// src/core/move-cost.ts
+var UNPRICED = Object.freeze({
+  usd: null,
+  pctOfPortfolio: null,
+  paybackDays: null,
+  netGainPp: null,
+  source: null
+});
+var DAYS_PER_YEAR = 365;
+var clean = (x) => Math.round(x * 1e9) / 1e9;
+function rawShare(costUsd, totalUsd) {
+  return totalUsd !== void 0 && totalUsd > 0 ? costUsd / totalUsd * 100 : void 0;
+}
+function costShareAbove(costUsd, totalUsd, maxPct) {
+  const share = rawShare(costUsd, totalUsd);
+  return share !== void 0 && clean(share) > maxPct;
+}
+function priceMove(costUsd, totalUsd, gainPp) {
+  const share = rawShare(costUsd, totalUsd);
+  if (share === void 0) {
+    return { usd: costUsd, pctOfPortfolio: null, paybackDays: null, netGainPp: null };
+  }
+  const paybackDays = gainPp > 0 ? Math.ceil(clean(share / gainPp * DAYS_PER_YEAR)) : null;
+  return {
+    usd: costUsd,
+    pctOfPortfolio: round4(share),
+    paybackDays,
+    netGainPp: round4(gainPp - share)
+  };
+}
+
+// src/core/decide.ts
+var DAY_MS = 864e5;
+function insufficient(reason, missing, flip, gainPp = null) {
+  return {
+    outcome: "INSUFFICIENT_DATA",
+    reason,
+    weights: [],
+    gainPp,
+    cost: UNPRICED,
+    flip,
+    missing
+  };
+}
+function missingFields(policy) {
+  const missing = [];
+  if (policy.universe.assets === void 0) {
+    missing.push("mandate.universe.assets");
+  }
+  if (policy.universe.chains === void 0) {
+    missing.push("mandate.universe.chains");
+  }
+  if (policy.rebalance.minGainPp === void 0) {
+    missing.push("mandate.rebalance.minGainPp");
+  }
+  if (policy.rebalance.minDaysBetweenMoves === void 0) {
+    missing.push("mandate.rebalance.minDaysBetweenMoves");
+  }
+  if (policy.rebalance.breachForcesMove === void 0) {
+    missing.push("mandate.rebalance.breachForcesMove");
+  }
+  return missing.sort();
+}
+function yieldOf(weights, byId) {
+  return weights.reduce((sum, w) => sum + w.pct * (byId.get(w.pool)?.apyPct ?? 0) / 100, 0);
+}
+function sameWeights(a, b) {
+  const asSet = (ws) => new Set(ws.filter((w) => w.pct > 0).map((w) => `${w.pool}\0${Math.round(w.pct * 100)}`));
+  const left = asSet(a);
+  const right = asSet(b);
+  return left.size === right.size && [...left].every((entry) => right.has(entry));
+}
+function costLine2(quote, target, totalUsd, gainPp) {
+  if (quote === void 0 || !sameWeights(quote.weights, target)) {
+    return UNPRICED;
+  }
+  return { ...priceMove(quote.costUsd, totalUsd, gainPp), source: quote.source };
+}
+function decide(policy, portfolio, snapshotPools, now, quote) {
+  const missing = missingFields(policy);
+  const { minGainPp, minDaysBetweenMoves, breachForcesMove } = policy.rebalance;
+  if (missing.length > 0 || minGainPp === void 0 || minDaysBetweenMoves === void 0 || breachForcesMove === void 0) {
+    return insufficient(
+      "MISSING_FIELD",
+      missing,
+      `a mandate with ${missing.join(", ")} would let the engine decide`
+    );
+  }
+  if (!portfolio.holdings.some((w) => w.pct > 0)) {
+    return {
+      outcome: "HOLD",
+      reason: "NOTHING_TO_INVEST",
+      weights: [],
+      gainPp: null,
+      cost: UNPRICED,
+      flip: "money in the strategy would let the engine propose weights",
+      missing: []
+    };
+  }
+  const windowDays2 = windowDaysOf(policy);
+  const pools = poolsForWindow(snapshotPools, windowDays2);
+  if (pools === void 0) {
+    return insufficient(
+      "YIELD_WINDOW_UNAVAILABLE",
+      [`snapshot.pools[].apy${windowDays2}d`],
+      "a 30-day yield window would let the engine decide"
+    );
+  }
+  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
+  const held = portfolio.holdings.filter((w) => w.pct > 0);
+  const unknownHeld = held.filter((w) => byId.get(w.pool)?.apyPct === void 0);
+  if (unknownHeld.length > 0) {
+    return insufficient(
+      "MISSING_POOL_DATA",
+      unknownHeld.map((w) => `snapshot.pools.${w.pool}`),
+      "data for every held pool would let the engine decide"
+    );
+  }
+  const target = allocate(policy, eligiblePools(policy, pools).eligible);
+  if (!target.ok) {
+    return insufficient(
+      "NOT_ENOUGH_POOLS",
+      [],
+      "more pools that pass the filters, or wider caps, would let 100% be placed"
+    );
+  }
+  const gainPp = round4(yieldOf(target.weights, byId) - yieldOf(portfolio.holdings, byId));
+  const atTarget = sameWeights(target.weights, held);
+  const cost = atTarget ? UNPRICED : costLine2(quote, target.weights, portfolio.totalUsd, gainPp);
+  const hold = (reason, flip) => ({
+    outcome: "HOLD",
+    reason,
+    weights: held.map((w) => ({ pool: w.pool, pct: w.pct })),
+    gainPp,
+    cost,
+    flip,
+    missing: []
+  });
+  const historyUnknown = portfolio.lastRebalanceAt === void 0;
+  const unknownHistory = () => ({
+    ...insufficient(
+      "UNKNOWN_REBALANCE_HISTORY",
+      ["snapshot.portfolio.lastRebalanceAt"],
+      "a known last rebalance date would let the engine decide",
+      gainPp
+    ),
+    cost
+  });
+  const { maxMoveCostPct, maxPaybackDays } = policy.rebalance;
+  const costLimits = () => {
+    if (maxMoveCostPct === void 0 && maxPaybackDays === void 0) {
+      return void 0;
+    }
+    if (cost.pctOfPortfolio === null) {
+      return {
+        outcome: "INSUFFICIENT_DATA",
+        reason: "MOVE_COST_UNKNOWN",
+        weights: target.weights,
+        gainPp,
+        cost,
+        flip: "a cost quote for these weights would let the engine decide",
+        missing: cost.usd === null ? ["--cost"] : ["snapshot.portfolio.strategy.valueUsd"]
+      };
+    }
+    if (maxMoveCostPct !== void 0 && quote !== void 0 && costShareAbove(quote.costUsd, portfolio.totalUsd, maxMoveCostPct)) {
+      return hold(
+        "COST_TOO_HIGH",
+        `a move costing at most ${String(maxMoveCostPct)}% of the portfolio would give REBALANCE`
+      );
+    }
+    if (maxPaybackDays !== void 0 && (cost.paybackDays === null || cost.paybackDays > maxPaybackDays)) {
+      return hold(
+        "PAYBACK_TOO_SLOW",
+        `a payback within ${String(maxPaybackDays)} days would give REBALANCE`
+      );
+    }
+    return void 0;
+  };
+  const unforced = () => {
+    if (atTarget) {
+      return hold(
+        "AT_TARGET",
+        `a pool with a higher ${String(windowDays2)}-day yield within the caps would give REBALANCE`
+      );
+    }
+    if (gainPp < minGainPp) {
+      return hold(
+        "GAIN_BELOW_MINIMUM",
+        `a gain of at least ${String(minGainPp)} points would give REBALANCE`
+      );
+    }
+    const last = portfolio.lastRebalanceAt;
+    if (typeof last === "string") {
+      const lastMs = new Date(last).getTime();
+      const waitMs = minDaysBetweenMoves * DAY_MS;
+      if (new Date(now).getTime() - lastMs < waitMs) {
+        return hold(
+          "TOO_SOON",
+          `from ${new Date(lastMs + waitMs).toISOString()} the same data would give REBALANCE`
+        );
+      }
+    }
+    if (historyUnknown) {
+      return unknownHistory();
+    }
+    const limited = costLimits();
+    if (limited !== void 0) {
+      return limited;
+    }
+    return {
+      outcome: "REBALANCE",
+      reason: "GAIN_ABOVE_MINIMUM",
+      weights: target.weights,
+      gainPp,
+      cost,
+      flip: `a gain below ${String(minGainPp)} points would give HOLD`,
+      missing: []
+    };
+  };
+  const knownBreach = checkHoldings(policy, portfolio.holdings, pools).rules.some(
+    (rule) => rule.result === "fail" && rule.actual !== null
+  );
+  if (breachForcesMove && knownBreach) {
+    if (historyUnknown) {
+      return unknownHistory();
+    }
+    return {
+      outcome: "REBALANCE",
+      reason: "LIMIT_BREACH",
+      weights: target.weights,
+      gainPp,
+      cost,
+      flip: `holding within every limit would give ${unforced().outcome}`,
+      missing: []
+    };
+  }
+  return unforced();
+}
+
+// src/use-cases/shared/flag-files.ts
+function readFlagTextFile(reader, path2, flag, details) {
+  let text2;
+  try {
+    text2 = reader.readText(path2);
+  } catch {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${details.label} could not read ${path2}: not readable.`,
+        missing: [flag],
+        next: details.next
+      })
+    };
+  }
+  if (text2 === void 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${details.label} found no file at ${path2}.`,
+        missing: [flag],
+        next: details.next
+      })
+    };
+  }
+  return { ok: true, text: text2 };
+}
+function readFlagContractFile(reader, path2, flag, contract, details) {
+  const read = readFlagTextFile(reader, path2, flag, details);
+  if (!read.ok) {
+    return read;
+  }
+  const invalid3 = (reason) => ({
+    ok: false,
+    error: makeError("INVALID_INPUT", {
+      message: `${details.label} could not read ${path2}: ${reason}.`,
+      missing: [flag],
+      next: details.next
+    })
+  });
+  let json;
+  try {
+    json = JSON.parse(read.text);
+  } catch {
+    return invalid3("not JSON");
+  }
+  const parsed = contract.safeParse(json);
+  return parsed.success ? { ok: true, value: parsed.data } : invalid3(`not ${details.contractName}`);
+}
+function writeOut(writer, out, text2, label) {
+  if (out === void 0) {
+    return void 0;
+  }
+  try {
+    writer.writeText(out, text2);
+    return void 0;
+  } catch {
+    return makeError("INVALID_INPUT", {
+      message: `${label} could not write ${out}.`,
+      missing: ["--out"],
+      next: "pass --out a path in a folder that exists"
+    });
+  }
+}
+function jsonText(answer) {
+  return `${JSON.stringify(answer, null, 2)}
+`;
+}
+
+// src/use-cases/decide.ts
+function runDecide(request, deps) {
+  const checked = checkInput("decide", decideInputV2, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  if (!Number.isFinite(Date.parse(checked.input.now))) {
+    return makeError("INVALID_INPUT", {
+      message: `decide got --now ${checked.input.now}, which is not a real time.`,
+      missing: ["--now"],
+      next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
+    });
+  }
+  const read = readDecisionFiles(
+    "decide",
+    {
+      mandate: checked.input.mandate,
+      snapshot: checked.input.snapshot,
+      grades: checked.input.grades,
+      now: checked.input.now
+    },
+    deps.reader
+  );
+  if (!read.ok) {
+    return read.error;
+  }
+  let quote;
+  if (checked.input.cost !== void 0) {
+    const quoted = readFlagContractFile(deps.reader, checked.input.cost, "--cost", moveCostV1, {
+      label: "decide",
+      contractName: "move-cost.v1",
+      next: "leave out --cost: Brava quotes no move cost yet, so never write a quote yourself"
+    });
+    if (!quoted.ok) {
+      return quoted.error;
+    }
+    const { weights, costUsd, source } = quoted.value;
+    quote = { weights, costUsd, source };
+  }
+  const { policy, portfolio, pools } = read.files;
+  const decision = decide(policy, portfolio, pools, checked.input.now, quote);
+  return checkOutput("decide", decideOutputV2, {
+    schema: "decide.output.v2",
+    ok: true,
+    outcome: decision.outcome,
+    reason: decision.reason,
+    weights: decision.weights,
+    gainPp: decision.gainPp,
+    cost: decision.cost,
+    flip: decision.flip,
+    missing: decision.missing
+  });
+}
+
+// data/workspace-files.json
+var workspace_files_default = [
+  { name: "account.json", from: "brava_account (depth 3)" },
+  { name: "markets.json", from: "brava_markets (with history)" },
+  {
+    name: "activity.json",
+    from: "brava_activity (limit 50; older pages as activity-2.json, \u2026 when snapshot asks)"
+  },
+  { name: "mandate.json", from: "brava-treasury mandate set" },
+  { name: "snapshot.json", from: "brava-treasury snapshot" },
+  { name: "team.json", from: "the team install (TT-6)" },
+  { name: "journal.jsonl", from: "brava-treasury journal append" }
+];
+
+// src/core/doctor.ts
+var MINIMUM_NODE = "20.0.0";
+function pathInFolder(dir, name) {
+  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
+}
+function isNodeSupported(nodeVersion, minimum = MINIMUM_NODE) {
+  const parse2 = (version) => version.replace(/^v/, "").split(".").map(Number);
+  const have = parse2(nodeVersion);
+  const need = parse2(minimum);
+  for (let i = 0; i < need.length; i++) {
+    const a = have[i] ?? 0;
+    const b = need[i] ?? 0;
+    if (Number.isNaN(a)) {
+      return false;
+    }
+    if (a !== b) {
+      return a > b;
+    }
+  }
+  return true;
+}
+function doctorAnswer(args) {
+  return {
+    schema: "doctor.output.v1",
+    ok: true,
+    version: args.version,
+    node: {
+      version: args.nodeVersion,
+      minimum: MINIMUM_NODE,
+      supported: isNodeSupported(args.nodeVersion)
+    },
+    dir: args.dir,
+    files: args.files.map((file, i) => ({
+      name: file.name,
+      present: args.present[i] === true,
+      from: file.from
+    }))
+  };
+}
+
+// src/use-cases/doctor.ts
+var WORKSPACE_FILES = workspace_files_default;
+function runDoctor(request, deps) {
+  const checked = checkInput("doctor", doctorInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const dir = checked.input.in ?? ".";
+  const answer = doctorAnswer({
+    version: deps.runtime.version,
+    nodeVersion: deps.runtime.nodeVersion,
+    dir,
+    files: WORKSPACE_FILES,
+    present: WORKSPACE_FILES.map((file) => deps.files.exists(pathInFolder(dir, file.name)))
+  });
+  return checkOutput("doctor", doctorOutput, answer);
 }
 
 // src/core/facts.ts
@@ -5211,155 +7960,522 @@ function buildFacts(snapshot) {
   };
 }
 
-// src/use-cases/io.ts
-function readTextFile(reader, path2, flag, details) {
-  let text;
-  try {
-    text = reader.readText(path2);
-  } catch {
-    return {
-      ok: false,
-      error: makeError("INVALID_INPUT", {
-        message: `${details.label} could not read ${path2}: not readable.`,
-        missing: [flag],
-        next: details.next
-      })
-    };
-  }
-  if (text === void 0) {
-    return {
-      ok: false,
-      error: makeError("MISSING_INPUT", {
-        message: `${details.label} found no file at ${path2}.`,
-        missing: [flag],
-        next: details.next
-      })
-    };
-  }
-  return { ok: true, text };
-}
-function readContractFile(reader, path2, flag, contract, details) {
-  const read = readTextFile(reader, path2, flag, details);
-  if (!read.ok) {
-    return read;
-  }
-  const invalid = (reason) => ({
-    ok: false,
-    error: makeError("INVALID_INPUT", {
-      message: `${details.label} could not read ${path2}: ${reason}.`,
-      missing: [flag],
-      next: details.next
-    })
-  });
-  let json;
-  try {
-    json = JSON.parse(read.text);
-  } catch {
-    return invalid("not JSON");
-  }
-  const parsed = contract.safeParse(json);
-  return parsed.success ? { ok: true, value: parsed.data } : invalid(`not ${details.contractName}`);
-}
-function writeOut(writer, out, text, label) {
-  if (out === void 0) {
-    return void 0;
-  }
-  try {
-    writer.writeText(out, text);
-    return void 0;
-  } catch {
-    return makeError("INVALID_INPUT", {
-      message: `${label} could not write ${out}.`,
-      missing: ["--out"],
-      next: "pass --out a path in a folder that exists"
-    });
-  }
-}
-function jsonText(answer) {
-  return `${JSON.stringify(answer, null, 2)}
-`;
-}
-
-// src/use-cases/build-facts.ts
+// src/use-cases/facts.ts
 function runFacts(request, deps) {
   const checked = checkInput("facts", factsInput, request);
   if (!checked.ok) {
     return checked.error;
   }
-  const read = readContractFile(deps.reader, checked.input.snapshot, "--snapshot", snapshotOutput, {
-    label: "facts",
-    contractName: "snapshot.output.v1",
-    next: "run brava-treasury snapshot --in <folder> --out <file> first"
-  });
+  const read = readFlagContractFile(
+    deps.reader,
+    checked.input.snapshot,
+    "--snapshot",
+    snapshotOutput,
+    {
+      label: "facts",
+      contractName: "snapshot.output.v1",
+      next: "run brava-treasury snapshot --in <folder> --out <file> first"
+    }
+  );
   if (!read.ok) {
     return read.error;
   }
   const answer = buildFacts(read.value);
   const checkedAnswer = checkOutput("facts", factsOutput, answer);
-  if (checkedAnswer !== answer) {
+  if (!checkedAnswer.ok) {
     return checkedAnswer;
   }
   const failed2 = writeOut(deps.writer, checked.input.out, jsonText(answer), "facts");
   return failed2 ?? answer;
 }
 
-// data/workspace-files.json
-var workspace_files_default = [
-  { name: "account.json", from: "brava_account (depth 3)" },
-  { name: "markets.json", from: "brava_markets (with history)" },
-  {
-    name: "activity.json",
-    from: "brava_activity (limit 50; older pages as activity-2.json, \u2026 when snapshot asks)"
-  },
-  { name: "mandate.json", from: "brava-treasury mandate set" },
-  { name: "snapshot.json", from: "brava-treasury snapshot" },
-  { name: "team.json", from: "the team install (TT-6)" },
-  { name: "journal.jsonl", from: "brava-treasury journal append" }
-];
-
-// src/core/doctor.ts
-var MINIMUM_NODE = "20.0.0";
-function pathInFolder(dir, name) {
-  return dir.endsWith("/") ? `${dir}${name}` : `${dir}/${name}`;
-}
-function isNodeSupported(nodeVersion, minimum = MINIMUM_NODE) {
-  const parse2 = (version) => version.replace(/^v/, "").split(".").map(Number);
-  const have = parse2(nodeVersion);
-  const need = parse2(minimum);
-  for (let i = 0; i < need.length; i++) {
-    const a = have[i] ?? 0;
-    const b = need[i] ?? 0;
-    if (Number.isNaN(a)) {
-      return false;
+// src/core/risk-inputs.ts
+var DAY_MS2 = 864e5;
+var DECIMAL = /^-?\d+(?:\.\d+)?$/;
+var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function at(value, ...path2) {
+  let current = value;
+  for (const key of path2) {
+    if (!isObject2(current)) {
+      return void 0;
     }
-    if (a !== b) {
-      return a > b;
-    }
+    current = current[key];
   }
-  return true;
+  return current;
 }
-function doctorAnswer(args) {
-  return {
-    schema: "doctor.output.v1",
-    ok: true,
-    version: args.version,
-    node: {
-      version: args.nodeVersion,
-      minimum: MINIMUM_NODE,
-      supported: isNodeSupported(args.nodeVersion)
-    },
-    dir: args.dir,
-    files: args.files.map((file, i) => ({
-      name: file.name,
-      present: args.present[i] === true,
-      from: file.from
-    }))
+function envelopeValue(envelope) {
+  const value = at(envelope, "value");
+  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function poolKind(row) {
+  const categories = Array.isArray(row.categories) ? row.categories : [];
+  if (categories.includes("lending")) {
+    return "lending";
+  }
+  return categories.includes("vault") || categories.includes("savings") ? "vault" : "unknown";
+}
+function utcDay2(ms, offset) {
+  const day = new Date(ms);
+  return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + offset)).toISOString().slice(0, 10);
+}
+function pointValue(point) {
+  if (!isObject2(point) || point.interpolated === true || point.projected === true) {
+    return void 0;
+  }
+  const v = point.v;
+  const value = typeof v === "string" && DECIMAL.test(v) ? Number(v) : v;
+  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function seriesOn(metric, days) {
+  const points = at(metric, "points");
+  if (!Array.isArray(points)) {
+    return void 0;
+  }
+  const values = [];
+  for (const day of days) {
+    const onDay = points.filter((point) => at(point, "t") === day);
+    const value = onDay.length === 1 ? pointValue(onDay[0]) : void 0;
+    if (value === void 0) {
+      return void 0;
+    }
+    values.push(value);
+  }
+  return values;
+}
+function windowDays(nowMs) {
+  return Array.from({ length: 8 }, (_unused, index) => utcDay2(nowMs, index - 8));
+}
+function ageDays(row, nowMs) {
+  const since = typeof row.indexedSince === "string" ? Date.parse(row.indexedSince) : NaN;
+  if (!Number.isFinite(since) || since > nowMs) {
+    return void 0;
+  }
+  return Math.floor((nowMs - since) / DAY_MS2);
+}
+function sharePriceChange(row, days) {
+  const values = seriesOn(at(row, "history", "sharePriceDaily"), [days[0] ?? "", days[7] ?? ""]);
+  const [start, end] = values ?? [];
+  if (start === void 0 || end === void 0 || start <= 0) {
+    return void 0;
+  }
+  return 100 * (end / start - 1);
+}
+function aumDrawdown(row, days) {
+  const values = seriesOn(at(row, "history", "totalAssetsDaily"), days);
+  if (values === void 0 || values.length === 0) {
+    return void 0;
+  }
+  let high = -Infinity;
+  let deepest = 0;
+  for (const value of values) {
+    high = Math.max(high, value);
+    if (high <= 0) {
+      return void 0;
+    }
+    deepest = Math.min(deepest, 100 * (value / high - 1));
+  }
+  return deepest;
+}
+function apy24hOf(row) {
+  return envelopeValue(at(row, "apyWindows", "24h"));
+}
+function apySpike(row) {
+  const seven = envelopeValue(at(row, "apyWindows", "7d"));
+  const day = apy24hOf(row);
+  return seven === void 0 || day === void 0 ? void 0 : Math.abs(seven - day);
+}
+function ruleInput(rule, row, nowMs) {
+  const days = windowDays(nowMs);
+  const raw = {
+    tvlUsd: () => envelopeValue(row.tvl),
+    ageDays: () => ageDays(row, nowMs),
+    utilizationPct: () => envelopeValue(at(row, "kpis", "utilizationPct")),
+    sharePriceChange7dPct: () => sharePriceChange(row, days),
+    aumDrawdown7dPct: () => aumDrawdown(row, days),
+    apy7dPct: () => envelopeValue(at(row, "apyWindows", "7d")),
+    apySpikePp: () => apySpike(row)
   };
+  const value = raw[rule]();
+  if (value === void 0) {
+    return void 0;
+  }
+  const floor = riskRule(rule)?.highBelow;
+  if (floor !== void 0 && value < floor) {
+    return Math.min(round(value, 4), Math.floor(value * 1e4) / 1e4);
+  }
+  return round(value, 4);
+}
+
+// src/core/risk-grade.ts
+var ORDER = ["low", "medium", "high"];
+function ruleResult(rule, value, limits3) {
+  if (value === void 0) {
+    return "unknown";
+  }
+  if (rule.highBelow !== void 0 && value < rule.highBelow) {
+    return "high";
+  }
+  const within = (limit) => rule.direction === "atLeast" ? value >= limit : value <= limit;
+  if (within(limits3.low)) {
+    return "low";
+  }
+  return within(limits3.medium) ? "medium" : "high";
+}
+function poolGrade(rules, unknownData) {
+  const missingGrade = unknownData === "high" ? "high" : "excluded";
+  if (rules.length === 0) {
+    return { grade: missingGrade, decidedBy: [] };
+  }
+  const ids = (keep) => rules.filter((rule) => keep(rule.result)).map((rule) => rule.rule);
+  if (rules.some((rule) => rule.result === "unknown")) {
+    return missingGrade === "high" ? { grade: "high", decidedBy: ids((result) => result === "unknown" || result === "high") } : { grade: "excluded", decidedBy: ids((result) => result === "unknown") };
+  }
+  const worst = rules.reduce(
+    (acc, rule) => ORDER.indexOf(rule.result) > ORDER.indexOf(acc) ? rule.result : acc,
+    "low"
+  );
+  return { grade: worst, decidedBy: ids((result) => result === worst) };
+}
+function gradeRow(slug, row, risk, nowMs) {
+  const kind = poolKind(row);
+  const rules = [];
+  for (const rule of RISK_RULES) {
+    const limits3 = risk.rules[rule.id];
+    if (limits3 === void 0 || !ruleApplies(rule, kind)) {
+      continue;
+    }
+    const value = kind === "unknown" && rule.appliesTo !== "all" ? void 0 : ruleInput(rule.id, row, nowMs);
+    rules.push({
+      rule: rule.id,
+      value: value ?? null,
+      low: limits3.low,
+      medium: limits3.medium,
+      result: ruleResult(rule, value, limits3)
+    });
+  }
+  const { grade, decidedBy } = poolGrade(rules, risk.unknownData);
+  const name = typeof row.name === "string" ? row.name : null;
+  return { pool: slug, name, kind, grade, decidedBy, rules };
+}
+function gradePools(rows, risk, nowMs) {
+  const pools = [];
+  const notes = [];
+  const seen = /* @__PURE__ */ new Set();
+  rows.forEach((raw, index) => {
+    const row = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {};
+    const slug = row.poolSlug;
+    if (typeof slug !== "string") {
+      notes.push({
+        pool: `(row ${String(index)})`,
+        code: "BAD_POOL",
+        message: `Row ${String(index)} has no poolSlug; it was not graded.`
+      });
+      return;
+    }
+    if (seen.has(slug)) {
+      notes.push({
+        pool: slug,
+        code: "DUPLICATE_POOL",
+        message: `${slug} is listed twice; the first row was graded.`
+      });
+      return;
+    }
+    seen.add(slug);
+    const graded = gradeRow(slug, row, risk, nowMs);
+    pools.push(graded);
+    if (graded.rules.length === 0) {
+      notes.push({
+        pool: slug,
+        code: "NO_RULE_APPLIES",
+        message: `No risk rule of the mandate applies to a ${graded.kind} pool; graded by the missing-data choice.`
+      });
+    }
+  });
+  return { pools, notes };
+}
+
+// src/use-cases/grade.ts
+var LABEL = "grade";
+var invalid = (message, flag, next) => makeError("INVALID_INPUT", { message, missing: [flag], next });
+function readBoth(reader, files) {
+  const next = "save the files first: mandate.json (mandate set) and markets.json (brava_markets)";
+  const mandate = readFlagTextFile(reader, files.mandate, "--mandate", { label: LABEL, next });
+  const markets = readFlagTextFile(reader, files.markets, "--markets", { label: LABEL, next });
+  const absent = [mandate, markets].flatMap(
+    (read) => !read.ok && read.error.code === "MISSING_INPUT" ? read.error.missing : []
+  );
+  if (absent.length > 0) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${LABEL} found no file for ${absent.join(" and ")}.`,
+        missing: absent,
+        next
+      })
+    };
+  }
+  if (!mandate.ok) {
+    return mandate;
+  }
+  if (!markets.ok) {
+    return markets;
+  }
+  return { ok: true, mandate: mandate.text, markets: markets.text };
+}
+function parseJson(text2) {
+  try {
+    return JSON.parse(text2);
+  } catch {
+    return void 0;
+  }
+}
+function readGradeMandate(text2, path2) {
+  const doc = parseJson(text2);
+  if (!isPlainObject(doc)) {
+    return {
+      ok: false,
+      error: invalid(
+        `${LABEL} could not read ${path2}: not a JSON mandate.`,
+        "--mandate",
+        `pass --mandate the mandate.json that mandate set wrote`
+      )
+    };
+  }
+  const problems = mandateProblems(doc);
+  if (problems.length > 0) {
+    const fields2 = [...new Set(problems.map((problem) => problem.field))];
+    return {
+      ok: false,
+      error: invalid(
+        `${path2} is not a valid mandate.v1; problems in: ${fields2.join(", ")}.`,
+        "--mandate",
+        `run brava-treasury mandate check --mandate ${path2} and fix the problems`
+      )
+    };
+  }
+  const fields = doc.fields;
+  if (!riskRulesAreSet(fields.riskRules)) {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `${path2} has no risk rules, so there is nothing to grade by.`,
+        missing: ["riskRules"],
+        next: "run brava-treasury risk preset --name balanced, agree the rules with the client, then save them with brava-treasury mandate set"
+      })
+    };
+  }
+  return { ok: true, doc, risk: fields.riskRules };
+}
+function readMarkets(text2, path2, nowMs) {
+  const next = "save brava_markets again today (detail mode, include kpis, history) to this file";
+  const json = parseJson(text2);
+  const data = isPlainObject(json) ? json.data : void 0;
+  const rows = isPlainObject(data) ? data.pools : void 0;
+  if (!Array.isArray(rows)) {
+    return {
+      ok: false,
+      error: invalid(
+        `${path2} is not a saved brava_markets answer with data.pools.`,
+        "--markets",
+        next
+      )
+    };
+  }
+  const meta = isPlainObject(json) ? json.meta : void 0;
+  const asOf = isPlainObject(meta) ? meta.asOf : void 0;
+  const asOfMs = typeof asOf === "string" ? Date.parse(asOf) : NaN;
+  if (typeof asOf !== "string" || !isoTime.safeParse(asOf).success || !Number.isFinite(asOfMs)) {
+    return {
+      ok: false,
+      error: invalid(`${path2} has no meta.asOf time, so its age is unknown.`, "--markets", next)
+    };
+  }
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  if (day(asOfMs) !== day(nowMs)) {
+    return {
+      ok: false,
+      error: invalid(
+        `${path2} is from ${day(asOfMs)} (UTC), not the day of --now (${day(nowMs)}).`,
+        "--markets",
+        next
+      )
+    };
+  }
+  return { ok: true, rows, asOf };
+}
+function runGrade(request, deps) {
+  const checked = checkInput(LABEL, gradeInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { mandate: mandatePath, markets: marketsPath, now, out } = checked.input;
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) {
+    return invalid(
+      `${LABEL} got --now ${now}, which is not a real time.`,
+      "--now",
+      "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
+    );
+  }
+  const texts = readBoth(deps.reader, { mandate: mandatePath, markets: marketsPath });
+  if (!texts.ok) {
+    return texts.error;
+  }
+  const mandate = readGradeMandate(texts.mandate, mandatePath);
+  if (!mandate.ok) {
+    return mandate.error;
+  }
+  const markets = readMarkets(texts.markets, marketsPath, nowMs);
+  if (!markets.ok) {
+    return markets.error;
+  }
+  const { doc, risk } = mandate;
+  const { pools, notes } = gradePools(markets.rows, risk, nowMs);
+  const answer = {
+    schema: "grade.output.v1",
+    ok: true,
+    now,
+    marketsAsOf: markets.asOf,
+    mandate: { client: doc.client, version: doc.version, status: doc.status, hash: doc.hash },
+    unknownData: risk.unknownData,
+    maxHighPct: doc.fields.maxHighPct ?? null,
+    pools,
+    notes
+  };
+  const checkedAnswer = checkOutput(LABEL, gradeOutput, answer);
+  if (checkedAnswer !== answer) {
+    return checkedAnswer;
+  }
+  return writeOut(deps.writer, out, jsonText(answer), LABEL) ?? answer;
+}
+
+// src/contracts/team-files.ts
+var TEAM_ROLES = [
+  "lead",
+  "yield-analyst",
+  "policy-officer",
+  "allocator",
+  "diarist"
+];
+var teamRole = external_exports.enum(TEAM_ROLES);
+var JOURNAL_EVENT_TYPES = [
+  "install",
+  "policy-draft",
+  "policy-saved",
+  "policy-restored",
+  "review-done",
+  "proposal-checked",
+  "change-saved",
+  "change-signed",
+  "routine-run",
+  "breach-found",
+  "note"
+];
+var teamFileV1 = external_exports.object({
+  schema: external_exports.literal("team.v1"),
+  tag: external_exports.string(),
+  workspace: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  strategy: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  bots: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string(), reply: external_exports.string() }).strict()).describe(
+    'One row per bot: its role, its name, its first reply as received ("" before it answers).'
+  )
+}).strict();
+var journalEventV1 = external_exports.object({
+  schema: external_exports.literal("journal-event.v1"),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
+var journalLineV1 = external_exports.object({
+  schema: external_exports.literal("journal-line.v1"),
+  at: external_exports.string(),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
+var teamDataV1 = external_exports.object({
+  ruleCount: external_exports.number().int().min(1),
+  rulesCheck: external_exports.string().regex(/^[0-9a-f]{8}$/),
+  roles: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string().min(1) }).strict())
+}).strict();
+
+// src/core/journal.ts
+var SUMMARY_MAX = 280;
+function oneLineSummary(summary) {
+  const trimmed = summary.trim();
+  if (trimmed.length === 0 || trimmed.length > SUMMARY_MAX || /[\r\n]/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+function journalLineText(at2, event, summary) {
+  const line = {
+    schema: "journal-line.v1",
+    at: at2,
+    type: event.type,
+    summary,
+    source: event.source
+  };
+  return `${JSON.stringify(line)}
+`;
+}
+
+// src/use-cases/journal-append.ts
+function runJournalAppend(request, deps) {
+  const checked = checkInput("journal-append", journalAppendInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { journal, event: eventPath, now } = checked.input;
+  const read = deps.json.read(eventPath);
+  if (!read.ok && read.problem === "missing") {
+    return makeError("MISSING_INPUT", {
+      message: `No event file at ${eventPath}.`,
+      missing: ["--event"],
+      next: "write the event as a journal-event.v1 file at that path, then run journal append again"
+    });
+  }
+  if (!read.ok && read.problem === "unreadable") {
+    return makeError("INVALID_INPUT", {
+      message: `The event file at ${eventPath} exists but cannot be read.`,
+      missing: ["--event"],
+      next: "make the event file readable by this tool, then run journal append again"
+    });
+  }
+  const parsed = read.ok ? journalEventV1.safeParse(read.value) : void 0;
+  if (!parsed || !parsed.success) {
+    return makeError("INVALID_INPUT", {
+      message: `${eventPath} is not a journal-event.v1 file.`,
+      missing: ["--event"],
+      next: "write the event file again as the team protocol shows (schema, type, summary, source)"
+    });
+  }
+  const summary = oneLineSummary(parsed.data.summary);
+  if (summary === null) {
+    return makeError("INVALID_INPUT", {
+      message: `The summary must be one line of 1 to ${SUMMARY_MAX} characters.`,
+      missing: ["--event"],
+      next: "rewrite the summary as one short line"
+    });
+  }
+  if (!deps.journal.append(journal, journalLineText(now, parsed.data, summary))) {
+    return makeError("INVALID_INPUT", {
+      message: `journal append could not write ${journal}.`,
+      missing: ["--journal"],
+      next: "pass --journal a path in a folder that exists"
+    });
+  }
+  return checkOutput("journal-append", journalAppendOutput, {
+    schema: "journal-append.output.v1",
+    ok: true,
+    entry: { at: now, type: parsed.data.type, summary },
+    written: journal
+  });
 }
 
 // src/core/snapshot.ts
-var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var asObjects = (value) => Array.isArray(value) ? value.filter(isObject) : [];
+var isObject3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var asObjects = (value) => Array.isArray(value) ? value.filter(isObject3) : [];
 var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 var isText = (value) => typeof value === "string" && value !== "";
 var isDecimal = (value) => typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value);
@@ -5380,10 +8496,10 @@ var isoInstant = (value) => typeof value === "string" && ISO_TIME.test(value) ? 
 var MAX_ACTIVITY_PAGES = 10;
 var activityFileName = (n) => n === 1 ? "activity.json" : `activity-${String(n)}.json`;
 function savedAnswerProblem(json) {
-  if (!isObject(json) || !isObject(json.data)) {
+  if (!isObject3(json) || !isObject3(json.data)) {
     return "no data object";
   }
-  if (!isObject(json.meta) || isoInstant(json.meta.asOf) === void 0) {
+  if (!isObject3(json.meta) || isoInstant(json.meta.asOf) === void 0) {
     return "no meta.asOf time";
   }
   return void 0;
@@ -5400,9 +8516,17 @@ function strategyHoldings(strategy) {
   const usdByPool = /* @__PURE__ */ new Map();
   const notes = [];
   let leftOut = 0;
+  if (!Array.isArray(strategy.holdings)) {
+    leftOut += 1;
+    notes.push({
+      pool: "unknown",
+      code: "HOLDINGS_MISSING",
+      message: `account: ${strategyName} has no holdings list in the answer; its weights are unknown.`
+    });
+  }
   const entries = Array.isArray(strategy.holdings) ? strategy.holdings : [];
   for (const holding of entries) {
-    if (!isObject(holding)) {
+    if (!isObject3(holding)) {
       leftOut += 1;
       notes.push({
         pool: "unknown",
@@ -5577,10 +8701,11 @@ function buildHoldings(account) {
 var REBALANCE_TYPES = ["rebalance", "change"];
 var FINISHED_OUTCOMES = ["done", "partly_done"];
 function finishedRebalanceTime(row) {
-  if (!isObject(row)) {
+  if (!isObject3(row)) {
     return void 0;
   }
-  const finished = REBALANCE_TYPES.includes(row.type) && FINISHED_OUTCOMES.includes(row.outcome);
+  const outcome = row.outcome;
+  const finished = REBALANCE_TYPES.includes(row.type) && (outcome === void 0 || outcome === null || FINISHED_OUTCOMES.includes(outcome));
   if (!finished) {
     return void 0;
   }
@@ -5635,7 +8760,7 @@ function activityNote(more) {
 }
 var REQUIRED_POOL_KEYS = ["poolSlug", "name", "chain", "asset", "project"];
 var present = (value) => value !== void 0 && value !== null;
-var nested = (row, key) => isObject(row[key]) ? row[key] : {};
+var nested = (row, key) => isObject3(row[key]) ? row[key] : {};
 function invalidValue(row) {
   const windows = nested(row, "apyWindows");
   const checks = [
@@ -5667,6 +8792,18 @@ var invalid7d = (row) => {
   const window7 = nested(nested(row, "apyWindows"), "7d").value;
   return present(window7) && !isNumber(window7);
 };
+var SOFT_VALUES = [
+  {
+    field: "availableLiquidityUsd",
+    value: (row) => nested(row, "availableLiquidityUsd").value,
+    what: "its withdrawable money is left out"
+  },
+  {
+    field: "apyWindows.24h",
+    value: (row) => nested(nested(row, "apyWindows"), "24h").value,
+    what: "its 24-hour yield is left out"
+  }
+];
 function apy7d(row) {
   const window7 = nested(nested(row, "apyWindows"), "7d").value;
   if (isNumber(window7)) {
@@ -5696,7 +8833,9 @@ function poolStatus(row) {
 function buildPool(row) {
   const apyPct = apy30d(row);
   const apy7dPct = apy7d(row);
+  const apy24hPct = apy24hOf(row);
   const tvl = nested(row, "tvl").value;
+  const withdrawable = nested(row, "availableLiquidityUsd").value;
   const status = poolStatus(row);
   return {
     pool: row.poolSlug,
@@ -5707,6 +8846,8 @@ function buildPool(row) {
     ...apyPct !== void 0 ? { apyPct } : {},
     ...apy7dPct !== void 0 ? { apy7dPct } : {},
     ...isNumber(tvl) ? { tvlUsd: round(tvl, 2) } : {},
+    ...isNumber(withdrawable) ? { withdrawableUsd: round(withdrawable, 2) } : {},
+    ...apy24hPct !== void 0 ? { apy24hPct } : {},
     ...typeof row.curator === "string" ? { curator: row.curator.toLowerCase() } : row.curator === null ? { curator: null } : {},
     ...status !== void 0 ? { status } : {}
   };
@@ -5728,12 +8869,12 @@ function rowProblem(row, kept) {
       message: `markets: ${pool} has no ${missing}; the pool is left out.`
     };
   }
-  const invalid = invalidValue(row);
-  if (invalid !== void 0) {
+  const invalid3 = invalidValue(row);
+  if (invalid3 !== void 0) {
     return {
       pool,
       code: "POOL_VALUE_INVALID",
-      message: `markets: ${pool} has a ${invalid} that is not a number; the pool is left out.`
+      message: `markets: ${pool} has a ${invalid3} that is not a number; the pool is left out.`
     };
   }
   if (kept.has(pool)) {
@@ -5745,7 +8886,13 @@ function rowProblem(row, kept) {
   }
   return void 0;
 }
-function readMarkets(marketsJson) {
+function keptMarketRow(marketsJson, slug) {
+  const rows = isObject3(marketsJson) && isObject3(marketsJson.data) ? marketsJson.data.pools : void 0;
+  return asObjects(rows).find(
+    (row) => row.poolSlug === slug && rowProblem(row, /* @__PURE__ */ new Set()) === void 0
+  );
+}
+function readMarkets2(marketsJson) {
   const pools = [];
   const notes = [];
   const kept = /* @__PURE__ */ new Set();
@@ -5765,6 +8912,16 @@ function readMarkets(marketsJson) {
         message: `markets: ${pool.pool} has an apyWindows.7d that is not a number; its 7-day yield is left out.`
       });
     }
+    for (const soft of SOFT_VALUES) {
+      const value = soft.value(row);
+      if (present(value) && !isNumber(value)) {
+        notes.push({
+          pool: pool.pool,
+          code: "POOL_VALUE_INVALID",
+          message: `markets: ${pool.pool} has an ${soft.field} that is not a number; ${soft.what}.`
+        });
+      }
+    }
     if (pool.apyPct === void 0) {
       notes.push({
         pool: pool.pool,
@@ -5782,7 +8939,7 @@ function buildSnapshot(input) {
   }
   const account = readAccount(input.account);
   const { totalUsd, holdings, partial } = buildHoldings(account);
-  const markets = readMarkets(input.markets);
+  const markets = readMarkets2(input.markets);
   const keptPools = new Set(markets.pools.map((pool) => pool.pool));
   const heldNotes = holdings.filter((holding) => !keptPools.has(holding.pool)).map((holding) => ({
     pool: holding.pool,
@@ -5821,693 +8978,136 @@ function buildSnapshot(input) {
   };
 }
 
-// src/use-cases/build-snapshot.ts
-var SAVED = ["account.json", "markets.json", "activity.json"].map((name) => ({
-  name,
-  from: workspace_files_default.find((file) => file.name === name)?.from ?? name,
-  tool: `brava_${name.replace(".json", "")}`
-}));
-function missingError(dir, missing) {
-  const names = missing.map((file) => file.name);
-  return makeError("MISSING_INPUT", {
-    message: `snapshot found no saved Brava answers for ${names.join(", ")} in ${dir}.`,
-    missing: names,
-    next: `save the missing Brava answers in ${dir}: ${missing.map((file) => `${file.name} from ${file.from}`).join("; ")}`
+// src/core/feasibility.ts
+function poolsOf(fields, marketsJson, nowMs) {
+  const pools = readMarkets2(marketsJson).pools;
+  if (!riskRulesAreSet(fields.riskRules)) {
+    return pools;
+  }
+  const data = marketsJson.data;
+  const rows = Array.isArray(data?.pools) ? data.pools : [];
+  const graded = gradePools(rows, fields.riskRules, nowMs);
+  const ambiguous = new Set(
+    graded.notes.filter((note) => note.code === "DUPLICATE_POOL").map((note) => note.pool)
+  );
+  const grades2 = new Map(
+    graded.pools.filter((pool) => !ambiguous.has(pool.pool)).map((pool) => [pool.pool, pool.grade])
+  );
+  return pools.map((pool) => {
+    const grade = grades2.get(pool.pool);
+    return grade === void 0 ? pool : { ...pool, grade };
   });
 }
-function unreadableError(path2, file, reason) {
-  return makeError("INVALID_INPUT", {
-    message: `snapshot could not read ${path2}: ${reason}.`,
-    missing: ["--in"],
-    next: `save the ${file.tool} answer again as ${file.name}, exactly as Brava returned it`
-  });
+function evaluate(fields, pools) {
+  const policy = toPolicy(fields);
+  const { eligible } = eligiblePools(policy, poolsAtPolicyWindow(policy, pools));
+  return { placed: placesAllAsWritten(policy, eligible), eligible: eligible.length };
 }
-function unknownStrategyError(id) {
-  return makeError("INVALID_INPUT", {
-    message: `snapshot found no strategy ${id} in the connected workspaces of account.json.`,
-    missing: ["--strategy"],
-    next: 'check strategy.id in /workspace/brava/team.json, and save brava_account again with "strategyIds": [<that id>]'
-  });
-}
-function parseSaved(path2, file, text) {
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return { ok: false, error: unreadableError(path2, file, "not JSON") };
-  }
-  const problem = savedAnswerProblem(json);
-  if (problem !== void 0) {
-    return { ok: false, error: unreadableError(path2, file, problem) };
-  }
-  return { ok: true, json };
-}
-function readOlderPages(dir, deps) {
-  const pages = [];
-  for (let n = 2; n <= MAX_ACTIVITY_PAGES; n += 1) {
-    const file = { name: activityFileName(n), tool: "brava_activity" };
-    const path2 = pathInFolder(dir, file.name);
-    let text;
-    try {
-      text = deps.reader.readText(path2);
-    } catch {
-      return { ok: false, error: unreadableError(path2, file, "not readable") };
-    }
-    if (text === void 0) {
-      break;
-    }
-    const parsed = parseSaved(path2, file, text);
-    if (!parsed.ok) {
-      return parsed;
-    }
-    pages.push(parsed.json);
-  }
-  return { ok: true, pages };
-}
-function runSnapshot(request, deps) {
-  const checked = checkInput("snapshot", snapshotInput, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  const dir = checked.input.in;
-  const unreadable = [];
-  const texts = SAVED.map((file) => {
-    const path2 = pathInFolder(dir, file.name);
-    try {
-      return deps.reader.readText(path2);
-    } catch {
-      unreadable.push(unreadableError(path2, file, "not readable"));
-      return void 0;
-    }
-  });
-  const failedRead = unreadable[0];
-  if (failedRead) {
-    return failedRead;
-  }
-  const missing = SAVED.filter((_, i) => texts[i] === void 0);
-  if (missing.length > 0) {
-    return missingError(dir, missing);
-  }
-  const parsed = [];
-  for (const [i, file] of SAVED.entries()) {
-    const read = parseSaved(pathInFolder(dir, file.name), file, texts[i] ?? "");
-    if (!read.ok) {
-      return read.error;
-    }
-    parsed.push(read.json);
-  }
-  const older = readOlderPages(dir, deps);
-  if (!older.ok) {
-    return older.error;
-  }
-  const strategy = checked.input.strategy;
-  const answer = buildSnapshot({
-    account: parsed[0],
-    markets: parsed[1],
-    activity: [parsed[2], ...older.pages],
-    strategy
-  });
-  if ("unknownStrategy" in answer) {
-    return unknownStrategyError(strategy ?? "");
-  }
-  const checkedAnswer = checkOutput("snapshot", snapshotOutput, answer);
-  if (checkedAnswer !== answer) {
-    return checkedAnswer;
-  }
-  const failed2 = writeOut(deps.writer, checked.input.out, jsonText(answer), "snapshot");
-  return failed2 ?? answer;
-}
-
-// data/mandate-catalog.json
-var mandate_catalog_default = {
-  schema: "mandate-catalog.v1",
-  fields: [
-    {
-      id: "allowedAssets",
-      group: "universe",
-      type: "assetList",
-      unit: null,
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "Which coins may the treasury hold?",
-      explanation: "Only pools of these coins are used. Write each coin as Brava shows it, like USDC.",
-      label: "Coins allowed"
-    },
-    {
-      id: "allowedChains",
-      group: "universe",
-      type: "chainList",
-      unit: null,
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: [
-        { value: "ethereum", label: "Ethereum" },
-        { value: "base", label: "Base" },
-        { value: "arbitrum", label: "Arbitrum" }
-      ],
-      question: "Which networks may the money be on?",
-      explanation: "Brava works on Ethereum, Base and Arbitrum. Pools on other networks are never used.",
-      label: "Networks allowed"
-    },
-    {
-      id: "bannedProtocols",
-      group: "universe",
-      type: "textList",
-      unit: null,
-      required: false,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "Is there any protocol you never want to use?",
-      explanation: "A protocol is the app that runs the pool, like Aave or Morpho. Pools of a banned protocol are never used.",
-      label: "Banned protocols"
-    },
-    {
-      id: "bannedCurators",
-      group: "universe",
-      type: "curatorList",
-      unit: null,
-      required: false,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "Is there any curator you never want to use?",
-      explanation: "A curator is the company that picks where a vault lends. A ban is checked by the curator's address; a curator named without an address is recorded, not checked.",
-      label: "Banned curators"
-    },
-    {
-      id: "minPoolTvlUsd",
-      group: "universe",
-      type: "usd",
-      unit: "usd",
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "What is the smallest pool size, in US dollars, you accept?",
-      explanation: "Pool size is the total money in the pool (TVL). Smaller pools are never used.",
-      label: "Minimum pool size"
-    },
-    {
-      id: "maxPerPoolPct",
-      group: "caps",
-      type: "pct",
-      unit: "pct",
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "At most what share of the treasury may sit in one pool?",
-      explanation: "A percentage of the whole treasury. 50% means the money is always split over at least two pools.",
-      label: "Most in one pool"
-    },
-    {
-      id: "maxPerProtocolPct",
-      group: "caps",
-      type: "pct",
-      unit: "pct",
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "At most what share of the treasury may sit in one protocol?",
-      explanation: "A percentage of the whole treasury, counting every pool of the same protocol together.",
-      label: "Most in one protocol"
-    },
-    {
-      id: "maxPerChainPct",
-      group: "caps",
-      type: "capMap",
-      unit: "pct",
-      required: false,
-      checked: "checked",
-      dependsOn: "allowedChains",
-      options: null,
-      question: "Should any network hold at most a set share of the treasury?",
-      explanation: "A percentage of the whole treasury per network, for example Arbitrum at most 30%. Networks without a share have no extra limit.",
-      label: "Most per network"
-    },
-    {
-      id: "maxPerAssetPct",
-      group: "caps",
-      type: "capMap",
-      unit: "pct",
-      required: false,
-      checked: "checked",
-      dependsOn: "allowedAssets",
-      options: null,
-      question: "Should any coin hold at most a set share of the treasury?",
-      explanation: "A percentage of the whole treasury per coin, for example USDT at most 20%. Coins without a share have no extra limit.",
-      label: "Most per coin"
-    },
-    {
-      id: "minNetGainPp",
-      group: "rebalance",
-      type: "pp",
-      unit: "pp",
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "How much better must the yield get before the money moves?",
-      explanation: "In percentage points of yearly yield: 0.5 means a move must add at least half a point, for example from 4.0% to 4.5%.",
-      label: "Minimum gain to move"
-    },
-    {
-      id: "yieldWindow",
-      group: "rebalance",
-      type: "window",
-      unit: null,
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: [
-        { value: "7d", label: "7 days" },
-        { value: "30d", label: "30 days" }
-      ],
-      question: "Should yields be compared over the last 7 days or the last 30 days?",
-      explanation: "The yield of each pool is averaged over this window, so one noisy day does not trigger a move.",
-      label: "Yield window"
-    },
-    {
-      id: "minDaysBetweenMoves",
-      group: "rebalance",
-      type: "days",
-      unit: "days",
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "How many days at least between two moves?",
-      explanation: "After a move, the team waits this many days before proposing another one.",
-      label: "Minimum days between moves"
-    },
-    {
-      id: "breachForcesMove",
-      group: "rebalance",
-      type: "boolean",
-      unit: null,
-      required: true,
-      checked: "checked",
-      dependsOn: null,
-      options: null,
-      question: "If a limit is broken, should the team propose a move even below the minimum gain and before the minimum days?",
-      explanation: "Yes means a broken limit always leads to a proposal to fix it. No means the minimum gain and the minimum days still apply.",
-      label: "A broken limit forces a move"
-    },
-    {
-      id: "notes",
-      group: "notes",
-      type: "noteList",
-      unit: null,
-      required: false,
-      checked: "recorded",
-      dependsOn: null,
-      options: null,
-      question: "Anything else the team should know?",
-      explanation: "Notes are kept with the policy and shown to the team. They are recorded, not checked.",
-      label: "Notes"
-    }
-  ]
-};
-
-// src/core/mandate-catalog.ts
-var FIELD_TYPES = [
-  "assetList",
-  "chainList",
-  "textList",
-  "curatorList",
-  "usd",
-  "pct",
-  "capMap",
-  "pp",
-  "window",
-  "days",
-  "boolean",
-  "noteList"
-];
-var LIST_TYPES = [
-  "assetList",
-  "chainList",
-  "textList",
-  "curatorList",
-  "noteList"
-];
-var fieldOption = external_exports.object({ value: external_exports.string().min(1), label: external_exports.string().min(1) }).strict();
-var catalogFieldV1 = external_exports.object({
-  id: external_exports.string().min(1),
-  group: external_exports.string().min(1),
-  type: external_exports.enum(FIELD_TYPES),
-  unit: external_exports.string().nullable(),
-  required: external_exports.boolean(),
-  checked: external_exports.enum(["checked", "recorded"]),
-  dependsOn: external_exports.string().nullable(),
-  options: external_exports.array(fieldOption).nullable(),
-  question: external_exports.string().min(1),
-  explanation: external_exports.string().min(1),
-  label: external_exports.string().min(1)
-}).strict();
-var mandateCatalogV1 = external_exports.object({ schema: external_exports.literal("mandate-catalog.v1"), fields: external_exports.array(catalogFieldV1).min(1) }).strict();
-function catalogRuleProblems(catalog) {
-  const problems = [];
-  const seen = /* @__PURE__ */ new Map();
-  for (const field of catalog.fields) {
-    if (field.dependsOn !== null) {
-      const dependency = seen.get(field.dependsOn);
-      if (dependency === void 0 || !LIST_TYPES.includes(dependency.type)) {
-        problems.push(
-          `${field.id} depends on ${field.dependsOn}, which is not an earlier list field.`
-        );
-      }
-    }
-    if (field.type === "capMap" && field.dependsOn === null) {
-      problems.push(`${field.id} is a cap map with no dependsOn.`);
-    }
-    if (!field.required && field.type !== "capMap" && !LIST_TYPES.includes(field.type)) {
-      problems.push(
-        `${field.id} is optional but is not a list or a cap map, so it has no empty value.`
-      );
-    }
-    seen.set(field.id, field);
-  }
-  return problems;
-}
-function loadCatalog(json) {
-  const parsed = mandateCatalogV1.safeParse(json);
-  if (!parsed.success) {
-    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
-    throw new Error(`The mandate catalog is not a valid mandate-catalog.v1: ${issues.join("; ")}`);
-  }
-  const problems = catalogRuleProblems(parsed.data);
-  if (problems.length > 0) {
-    throw new Error(`The mandate catalog breaks its rules: ${problems.join(" ")}`);
-  }
-  return parsed.data;
-}
-var CATALOG = loadCatalog(mandate_catalog_default);
-var CATALOG_FIELDS = CATALOG.fields;
-function catalogField(id) {
-  return CATALOG_FIELDS.find((field) => field.id === id);
-}
-function unknownFieldIds(ids) {
-  return ids.filter((id) => catalogField(id) === void 0).sort();
-}
-function emptyValue(field) {
-  return field.type === "capMap" ? {} : [];
-}
-
-// src/core/mandate-fields.ts
-var ASSET = /^[A-Z0-9.]{2,12}$/;
-var ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function firstRepeat(items, key) {
-  const seen = /* @__PURE__ */ new Set();
-  for (const item of items) {
-    const k = key(item);
-    if (k === null) {
-      continue;
-    }
-    if (seen.has(k)) {
-      return item;
-    }
-    seen.add(k);
-  }
-  return void 0;
-}
-var isString = (value) => typeof value === "string";
-var isWhole = (value) => Number.isFinite(value) && Number.isInteger(value) && value >= 0;
-var isShare = (value) => Number.isFinite(value) && value > 0 && value <= 100;
-var isPoints = (value) => Number.isFinite(value) && value >= 0;
-var MAX_DAYS = 36500;
-var isDays = (value) => isWhole(value) && value <= MAX_DAYS;
-function isCuratorShape(item) {
-  if (!isPlainObject(item)) {
-    return false;
-  }
-  const keysOk = Object.keys(item).every((key) => key === "name" || key === "address");
-  const address = item.address;
-  return keysOk && isString(item.name) && (address === null || isString(address));
-}
-function assetListRule(field, items) {
-  if (items.length === 0 && field.required) {
-    return { code: "MISSING", message: `${field.label}: name at least one coin.` };
-  }
-  const bad = items.find((item) => !ASSET.test(item));
-  if (bad !== void 0) {
-    return {
-      code: "OUT_OF_RANGE",
-      message: `${field.label}: "${bad}" is not a coin code (2 to 12 capital letters, digits or dots, like USDC).`
-    };
-  }
-  const repeat = firstRepeat(items, (item) => item);
-  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
-}
-function chainListRule(field, items) {
-  if (items.length === 0 && field.required) {
-    return { code: "MISSING", message: `${field.label}: name at least one network.` };
-  }
-  const values = (field.options ?? []).map((option) => option.value);
-  const bad = items.find((item) => !values.includes(item));
-  if (bad !== void 0) {
-    return {
-      code: "NOT_AN_OPTION",
-      message: `${field.label}: "${bad}" is not one of ${values.join(", ")}.`
-    };
-  }
-  const repeat = firstRepeat(items, (item) => item);
-  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
-}
-function textListRule(field, items, noRepeats) {
-  if (items.some((item) => item === "")) {
-    return { code: "OUT_OF_RANGE", message: `${field.label}: an entry is empty.` };
-  }
-  const repeat = noRepeats ? firstRepeat(items, (item) => item.toLowerCase()) : void 0;
-  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
-}
-function curatorListRule(field, items) {
-  if (items.some((item) => item.name === "")) {
-    return { code: "OUT_OF_RANGE", message: `${field.label}: a curator has no name.` };
-  }
-  const bad = items.find((item) => item.address !== null && !ADDRESS.test(item.address));
-  if (bad !== void 0) {
-    return {
-      code: "BAD_ADDRESS",
-      message: `${field.label}: the address of ${bad.name} is not 0x followed by 40 hex digits.`
-    };
-  }
-  const byName = firstRepeat(items, (item) => item.name.toLowerCase());
-  const byAddress = firstRepeat(items, (item) => item.address?.toLowerCase() ?? null);
-  const repeat = byName ?? byAddress;
-  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: ${repeat.name} is listed twice.` };
-}
-function capMapRule(field, caps, allowed) {
-  const entries = Object.entries(caps);
-  if (entries.some(([, value]) => typeof value !== "number")) {
-    return { code: "WRONG_TYPE", message: `${field.label}: every limit must be a number.` };
-  }
-  const outside = entries.find(([, value]) => !isShare(value));
-  if (outside !== void 0) {
-    return {
-      code: "OUT_OF_RANGE",
-      message: `${field.label}: ${outside[0]} must be more than 0% and at most 100%; got ${String(outside[1])}.`
-    };
-  }
-  const notAllowed = entries.find(([key]) => !allowed.includes(key));
-  return notAllowed === void 0 ? void 0 : {
-    code: "NOT_ALLOWED",
-    message: `${field.label}: ${notAllowed[0]} is not in the allowed list.`
-  };
-}
-function numberRule(field, value) {
-  const fits = field.type === "pct" ? isShare(value) : field.type === "pp" ? isPoints(value) : field.type === "days" ? isDays(value) : isWhole(value);
-  if (fits) {
+function lowestUp(from, to, works) {
+  if (to <= from || !works(to)) {
     return void 0;
   }
-  const need = field.type === "pct" ? "more than 0 and at most 100" : field.type === "pp" ? "a finite number, 0 or more" : field.type === "days" ? `a whole number from 0 to ${String(MAX_DAYS)} (100 years)` : "a whole number, 0 or more";
+  let lo = from;
+  let hi = to;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (works(mid)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return hi;
+}
+function highestDown(from, to, works) {
+  if (to >= from || !works(to)) {
+    return void 0;
+  }
+  let lo = to;
+  let hi = from;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (works(mid)) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+var everyKey = (map, pct) => Object.fromEntries(Object.keys(map).map((key) => [key, pct]));
+function blockingLimits(fields, pools) {
+  const places = (changed) => evaluate({ ...fields, ...changed }, pools).placed;
+  const blocking = [];
+  const add = (field, value, wouldWork) => {
+    if (wouldWork !== void 0) {
+      blocking.push({ field, key: null, value, wouldWork });
+    }
+  };
+  for (const field of ["minPoolTvlUsd", "minWithdrawableUsd"]) {
+    const value = fields[field];
+    if (typeof value === "number" && value > 0) {
+      const found = highestDown(Math.ceil(value), 0, (usd2) => places({ [field]: usd2 }));
+      add(field, value, found);
+    }
+  }
+  const { minApyPct } = fields;
+  if (typeof minApyPct === "number") {
+    const found = highestDown(
+      Math.ceil(minApyPct * 100 - 1e-9),
+      1,
+      (h) => places({ minApyPct: h / 100 })
+    );
+    add("minApyPct", minApyPct, found === void 0 ? void 0 : found / 100);
+  }
+  for (const field of ["maxPerPoolPct", "maxPerProtocolPct"]) {
+    const value = fields[field];
+    const found = lowestUp(capHundredths(value), FULL, (h) => places({ [field]: h / 100 }));
+    add(field, value, found === void 0 ? void 0 : found / 100);
+  }
+  for (const field of ["maxPerChainPct", "maxPerAssetPct"]) {
+    const map = fields[field];
+    if (map && Object.keys(map).length > 0) {
+      const value = Math.max(...Object.values(map));
+      const found = lowestUp(0, FULL, (h) => places({ [field]: everyKey(map, h / 100) }));
+      add(field, value, found === void 0 ? void 0 : found / 100);
+    }
+  }
+  if (riskRulesAreSet(fields.riskRules)) {
+    const { maxHighPct, minLowPct } = fields;
+    if (typeof maxHighPct === "number") {
+      const found = lowestUp(
+        capHundredths(maxHighPct),
+        FULL,
+        (h) => places({ maxHighPct: h / 100 })
+      );
+      add("maxHighPct", maxHighPct, found === void 0 ? void 0 : found / 100);
+    }
+    if (typeof minLowPct === "number" && minLowPct > 0) {
+      const found = highestDown(
+        Math.ceil(minLowPct * 100 - 1e-9),
+        0,
+        (h) => places({ minLowPct: h / 100 })
+      );
+      add("minLowPct", minLowPct, found === void 0 ? void 0 : found / 100);
+    }
+  }
+  return blocking;
+}
+function feasibility(fields, marketsJson, nowMs) {
+  const pools = poolsOf(fields, marketsJson, nowMs);
+  const current = evaluate(fields, pools);
   return {
-    code: "OUT_OF_RANGE",
-    message: `${field.label} must be ${need}; got ${String(value)}.`
+    placed: current.placed,
+    eligiblePools: current.eligible,
+    blocking: current.placed ? [] : blockingLimits(fields, pools)
   };
 }
-var wrongType = (field, need) => ({
-  code: "WRONG_TYPE",
-  message: `${field.label} must be ${need}.`
-});
-function listRule(field, items) {
-  if (field.type === "curatorList") {
-    if (!items.every(isCuratorShape)) {
-      return wrongType(field, "a list of { name, address } entries (address may be null)");
-    }
-    return curatorListRule(field, items);
-  }
-  if (!items.every(isString)) {
-    return wrongType(field, "a list of texts");
-  }
-  if (field.type === "assetList") {
-    return assetListRule(field, items);
-  }
-  if (field.type === "chainList") {
-    return chainListRule(field, items);
-  }
-  return textListRule(field, items, field.type === "textList");
-}
-function fieldRule(field, value, allowed = []) {
-  if (value === void 0 || value === null) {
-    return field.required ? { code: "MISSING", message: `${field.label} is missing.` } : void 0;
-  }
-  switch (field.type) {
-    case "assetList":
-    case "chainList":
-    case "textList":
-    case "curatorList":
-    case "noteList":
-      return Array.isArray(value) ? listRule(field, value) : wrongType(field, "a list");
-    case "capMap":
-      return isPlainObject(value) ? capMapRule(field, value, allowed) : wrongType(field, "an object of limits");
-    case "usd":
-    case "pct":
-    case "pp":
-    case "days":
-      return typeof value === "number" ? numberRule(field, value) : wrongType(field, "a number");
-    case "window": {
-      if (!isString(value)) {
-        return wrongType(field, "a text");
-      }
-      const values = (field.options ?? []).map((option) => option.value);
-      return values.includes(value) ? void 0 : {
-        code: "NOT_AN_OPTION",
-        message: `${field.label}: "${value}" is not one of ${values.join(", ")}.`
-      };
-    }
-    case "boolean":
-      return typeof value === "boolean" ? void 0 : wrongType(field, "true or false");
-  }
-}
-function allowedKeys(field, fields) {
-  if (field.dependsOn === null) {
-    return [];
-  }
-  const dependency = catalogField(field.dependsOn);
-  const value = fields[field.dependsOn];
-  if (dependency === void 0 || fieldRule(dependency, value) !== void 0) {
-    return [];
-  }
-  return Array.isArray(value) ? value.filter(isString) : [];
-}
-function fieldProblems(fields) {
-  const problems = [];
-  for (const field of CATALOG_FIELDS) {
-    const broken = fieldRule(field, fields[field.id], allowedKeys(field, fields));
-    if (broken !== void 0) {
-      problems.push({ field: field.id, ...broken });
-    }
-  }
-  return problems;
-}
 
-// src/core/mandate-hash.ts
-import { createHash } from "crypto";
-function canonicalJson(value) {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(",")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    const record = value;
-    const entries = Object.keys(record).sort().filter((key) => record[key] !== void 0).map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`);
-    return `{${entries.join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-function mandateHash(client, fields) {
-  return createHash("sha256").update(canonicalJson({ client, fields })).digest("hex");
-}
-
-// src/core/mandate-validate.ts
-var IDENTITY_KEYS = [
-  "schema",
-  "client",
-  "version",
-  "status",
-  "reason",
-  "basedOn",
-  "confirmedBy",
-  "confirmedAt",
-  "confirmationWords",
-  "hash"
-];
-var CONFIRMATION_KEYS = ["confirmedBy", "confirmedAt", "confirmationWords"];
-var KNOWN_TOP_KEYS = [...IDENTITY_KEYS, "fields"];
-var badIdentity = (field, message) => ({
-  field,
-  code: "BAD_IDENTITY",
-  message
-});
-function breaksStatusRule(status, value) {
-  if (status === "draft") {
-    return value !== null;
-  }
-  if (status === "active" || status === "superseded") {
-    return value === null;
-  }
-  return false;
-}
-function identityProblems(doc) {
-  const shape = mandateV1.shape;
-  const problems = [];
-  for (const key of IDENTITY_KEYS) {
-    const value = doc[key];
-    if (!shape[key].safeParse(value).success) {
-      problems.push(badIdentity(key, `${key} is missing or not what mandate.v1 allows.`));
-      continue;
-    }
-    if (CONFIRMATION_KEYS.includes(key) && breaksStatusRule(doc.status, value)) {
-      problems.push(
-        badIdentity(
-          key,
-          doc.status === "draft" ? `${key} must be null on a draft.` : `${key} must be set on a confirmed version.`
-        )
-      );
-    }
-  }
-  if (!isPlainObject(doc.fields)) {
-    problems.push(badIdentity("fields", "fields must be an object of the catalog fields."));
-  }
-  return problems;
-}
-function unknownKeys(record, known) {
-  return Object.keys(record).filter((key) => !known.includes(key)).sort().map((key) => ({ field: key, code: "UNKNOWN_FIELD", message: `${key} is not a known field.` }));
-}
-function mandateProblems(doc) {
-  const problems = identityProblems(doc);
-  const fields = doc.fields;
-  if (isPlainObject(fields)) {
-    problems.push(...fieldProblems(fields));
-    const known = CATALOG_FIELDS.map((field) => field.id);
-    problems.push(...unknownKeys(fields, known));
-  }
-  problems.push(...unknownKeys(doc, KNOWN_TOP_KEYS));
-  if (problems.length > 0 || !isPlainObject(fields)) {
-    return problems;
-  }
-  const expected = mandateHash(doc.client, fields);
-  return expected === doc.hash ? [] : [
-    {
-      field: "hash",
-      code: "HASH_MISMATCH",
-      message: `The hash does not match the content: a value was changed without a new version (expected ${expected}).`
-    }
-  ];
-}
-
-// src/use-cases/read-contract-file.ts
-function readContractFile2(reader, path2, contract, schemaName, name = path2) {
-  const text = reader.readText(path2);
-  if (text === void 0) {
+// src/use-cases/shared/path-files.ts
+function readPathContractFile(reader, path2, contract, schemaName, name = path2) {
+  const text2 = reader.readText(path2);
+  if (text2 === void 0) {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
@@ -6517,7 +9117,7 @@ function readContractFile2(reader, path2, contract, schemaName, name = path2) {
       })
     };
   }
-  const invalid = (why) => ({
+  const invalid3 = (why) => ({
     ok: false,
     error: makeError("INVALID_INPUT", {
       message: `${path2} ${why}.`,
@@ -6527,13 +9127,13 @@ function readContractFile2(reader, path2, contract, schemaName, name = path2) {
   });
   let json;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(text2);
   } catch {
-    return invalid("is not JSON");
+    return invalid3("is not JSON");
   }
   const parsed = contract.safeParse(json);
   if (!parsed.success) {
-    return invalid(
+    return invalid3(
       `does not match its contract: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`).join("; ")}`
     );
   }
@@ -6557,1273 +9157,68 @@ function unknownFieldsError(ids, where, next, missing) {
   );
 }
 
-// src/use-cases/check-mandate.ts
-function runCheckMandate(request, deps) {
-  const checked = checkInput("mandate check", mandateCheckInput, request);
+// src/use-cases/mandate-check.ts
+var LABEL2 = "mandate check";
+var MARKETS_NEXT = "save the brava_markets answer (detail mode) to a file, exactly as Brava returned it, and pass it as --markets";
+function readMarketsAnswer(reader, path2) {
+  const read = readFlagTextFile(reader, path2, "--markets", { label: LABEL2, next: MARKETS_NEXT });
+  if (!read.ok) {
+    return read;
+  }
+  const invalid3 = (reason) => ({
+    ok: false,
+    error: makeError("INVALID_INPUT", {
+      message: `${LABEL2} could not read ${path2}: ${reason}.`,
+      missing: ["--markets"],
+      next: MARKETS_NEXT
+    })
+  });
+  let json;
+  try {
+    json = JSON.parse(read.text);
+  } catch {
+    return invalid3("not JSON");
+  }
+  const problem = savedAnswerProblem(json);
+  if (problem !== void 0) {
+    return invalid3(problem);
+  }
+  const data = json.data;
+  if (!Array.isArray(data.pools)) {
+    return invalid3("no data.pools list");
+  }
+  const asOf = json.meta.asOf;
+  return { ok: true, json, asOfMs: Date.parse(asOf) };
+}
+function runMandateCheck(request, deps) {
+  const checked = checkInput(LABEL2, mandateCheckInput, request);
   if (!checked.ok) {
     return checked.error;
   }
-  const read = readContractFile2(deps.mandates, checked.input.mandate, anyObject, "mandate.v1");
+  const read = readPathContractFile(deps.mandates, checked.input.mandate, anyObject, "mandate.v1");
   if (!read.ok) {
     return read.error;
   }
-  const problems = mandateProblems(read.raw);
-  return checkOutput("mandate check", mandateCheckOutput, {
+  const marketsPath = checked.input.markets;
+  const markets = marketsPath === void 0 ? void 0 : readMarketsAnswer(deps.reader, marketsPath);
+  if (markets !== void 0 && !markets.ok) {
+    return markets.error;
+  }
+  const raw = read.raw;
+  const problems = mandateProblems(raw);
+  const fields = raw.fields;
+  const makesPolicy = isPlainObject(fields) && fieldProblems(fields).length === 0;
+  return checkOutput(LABEL2, mandateCheckOutput, {
     schema: "mandate-check.output.v1",
     ok: true,
     valid: problems.length === 0,
-    problems
+    problems,
+    ...markets !== void 0 && makesPolicy ? { feasibility: feasibility(fields, markets.json, markets.asOfMs) } : {}
   });
-}
-
-// src/core/caps.ts
-var EPSILON2 = 1e-9;
-function round4(x) {
-  return Math.round(x * 1e4) / 1e4;
-}
-function includesNoCase(list, value) {
-  const wanted = value.toLowerCase();
-  return list.some((entry) => entry.toLowerCase() === wanted);
-}
-function protocolFamily(name) {
-  return name.trim().toLowerCase().split(/[\s_-]+/)[0] ?? "";
-}
-function protocolBanned(banned, slug) {
-  const family = protocolFamily(slug);
-  return family !== "" && banned.some((name) => protocolFamily(name) === family);
-}
-function capOf(policy, dimension, key) {
-  const cap = policy.caps[dimension];
-  if (!cap) {
-    return void 0;
-  }
-  const same = (name) => groupOf(dimension, name) === groupOf(dimension, key);
-  const per = Object.entries(cap.per ?? {}).find(([name]) => same(name));
-  return per ? per[1] : cap.any;
-}
-function keyOf(pool, dimension) {
-  return dimension === "pool" ? pool.pool : pool[dimension];
-}
-function groupOf(dimension, key) {
-  if (dimension === "pool") {
-    return key;
-  }
-  return dimension === "protocol" ? protocolFamily(key) : key.toLowerCase();
-}
-
-// src/core/policy.ts
-var CAP_DIMENSIONS = ["pool", "protocol", "chain", "asset"];
-
-// src/core/compliance.ts
-function verdict(ok, unknownAs) {
-  if (ok === void 0) {
-    return unknownAs;
-  }
-  return ok ? "pass" : "fail";
-}
-var joined = (list) => list ? list.join(", ") : null;
-function universeRules(policy, pool, unknownAs) {
-  const { universe } = policy;
-  const id = pool.pool;
-  const rules = [
-    {
-      rule: `universe.status:${id}`,
-      result: verdict(pool.status === void 0 ? void 0 : pool.status === "active", unknownAs),
-      actual: pool.status ?? null,
-      limit: "active"
-    },
-    {
-      rule: `universe.asset:${id}`,
-      result: verdict(
-        universe.assets ? includesNoCase(universe.assets, pool.asset) : void 0,
-        unknownAs
-      ),
-      actual: pool.asset,
-      limit: joined(universe.assets)
-    },
-    {
-      rule: `universe.chain:${id}`,
-      result: verdict(
-        universe.chains ? includesNoCase(universe.chains, pool.chain) : void 0,
-        unknownAs
-      ),
-      actual: pool.chain,
-      limit: joined(universe.chains)
-    }
-  ];
-  const bannedProtocols = universe.bannedProtocols ?? [];
-  if (bannedProtocols.length > 0) {
-    rules.push({
-      rule: `universe.protocol:${id}`,
-      result: verdict(!protocolBanned(bannedProtocols, pool.protocol), unknownAs),
-      actual: pool.protocol,
-      limit: `not ${bannedProtocols.join(", ")}`
-    });
-  }
-  const bannedCurators = universe.bannedCurators ?? [];
-  if (bannedCurators.length > 0) {
-    const curator = pool.curator;
-    let ok;
-    if (curator === void 0) {
-      ok = void 0;
-    } else {
-      ok = curator === null || !includesNoCase(bannedCurators, curator);
-    }
-    rules.push({
-      rule: `universe.curator:${id}`,
-      result: verdict(ok, unknownAs),
-      actual: curator === void 0 ? null : curator ?? "none",
-      limit: `not ${bannedCurators.join(", ")}`
-    });
-  }
-  if (universe.minPoolTvlUsd !== void 0) {
-    const min = universe.minPoolTvlUsd;
-    rules.push({
-      rule: `universe.minPoolTvlUsd:${id}`,
-      result: verdict(pool.tvlUsd === void 0 ? void 0 : pool.tvlUsd >= min, unknownAs),
-      actual: pool.tvlUsd ?? null,
-      limit: min
-    });
-  }
-  return rules;
-}
-function limitRules(policy, weights, pools, unknownAs) {
-  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
-  const weighted = weights.filter((w) => w.pct > 0);
-  const rules = [];
-  for (const weight of weighted) {
-    const pool = byId.get(weight.pool);
-    if (!pool) {
-      rules.push({
-        rule: `pool.known:${weight.pool}`,
-        result: unknownAs,
-        actual: null,
-        limit: null
-      });
-      continue;
-    }
-    rules.push(...universeRules(policy, pool, unknownAs));
-  }
-  const someUnknown = weighted.some((w) => !byId.has(w.pool));
-  for (const dimension of CAP_DIMENSIONS) {
-    const sums = /* @__PURE__ */ new Map();
-    const names = /* @__PURE__ */ new Map();
-    for (const weight of weighted) {
-      const pool = byId.get(weight.pool);
-      let key;
-      if (dimension === "pool") {
-        key = weight.pool;
-      } else if (pool) {
-        key = keyOf(pool, dimension);
-      } else {
-        continue;
-      }
-      const folded = groupOf(dimension, key);
-      if (!names.has(folded)) {
-        const first = dimension === "pool" ? void 0 : pools.find((p) => groupOf(dimension, keyOf(p, dimension)) === folded);
-        names.set(folded, first ? keyOf(first, dimension) : key);
-      }
-      sums.set(folded, (sums.get(folded) ?? 0) + weight.pct);
-    }
-    for (const [folded, sum] of sums) {
-      const name = names.get(folded) ?? folded;
-      const limit = capOf(policy, dimension, name);
-      if (limit === void 0) {
-        continue;
-      }
-      let ok = sum <= limit + EPSILON2;
-      const actual = shown(sum, ok === false && round4(sum) <= limit);
-      if (dimension !== "pool" && someUnknown && ok) {
-        ok = void 0;
-      }
-      rules.push({
-        rule: `cap.${dimension}:${name}`,
-        result: verdict(ok, unknownAs),
-        actual,
-        limit
-      });
-    }
-  }
-  return rules;
-}
-function shown(exact, roundingHidesTheFail) {
-  return roundingHidesTheFail ? exact : round4(exact);
-}
-function checkHoldings(policy, holdings, pools) {
-  const rules = limitRules(policy, holdings, pools, "fail");
-  return { pass: rules.every((r) => r.result === "pass"), rules };
-}
-function checkProposal(policy, weights, pools) {
-  const exactTotal = weights.reduce((sum, w) => sum + w.pct, 0);
-  const totalOk = Math.abs(exactTotal - 100) <= EPSILON2;
-  const total = shown(exactTotal, !totalOk && round4(exactTotal) === 100);
-  const rules = [
-    {
-      rule: "weights.total",
-      result: totalOk ? "pass" : "fail",
-      actual: total,
-      limit: 100
-    },
-    ...limitRules(policy, weights, pools, "unknown")
-  ];
-  return { pass: rules.every((r) => r.result === "pass"), rules };
-}
-
-// src/core/decision-input.ts
-function repeatedPool(list) {
-  const seen = /* @__PURE__ */ new Set();
-  for (const item of list) {
-    if (seen.has(item.pool)) {
-      return item.pool;
-    }
-    seen.add(item.pool);
-  }
-  return void 0;
-}
-function weightsProblem(list, where) {
-  const repeated = repeatedPool(list);
-  if (repeated !== void 0) {
-    return `${where}: the pool ${repeated} repeats`;
-  }
-  const outside = list.find((w) => !Number.isFinite(w.pct) || w.pct < 0 || w.pct > 100);
-  return outside ? `${where}: ${outside.pool} has a percent outside 0..100` : void 0;
-}
-var STRATEGY_SNAPSHOT = "brava-treasury snapshot --in <folder> --strategy <strategy id> --out <folder>/snapshot.json";
-function decisionSnapshot(snapshot) {
-  const strategy = snapshot.portfolio.strategy;
-  if (strategy === void 0) {
-    return {
-      ok: false,
-      reason: "it has no portfolio.strategy: it is the whole workspace, not one strategy, so its shares are not the strategy's weights",
-      next: `make the snapshot of the strategy: ${STRATEGY_SNAPSHOT}`
-    };
-  }
-  if (strategy.partial) {
-    return {
-      ok: false,
-      reason: `portfolio.strategy (${strategy.id}) is partial: Brava did not list every holding, or one was left out, so its shares are not the whole strategy`,
-      next: `save brava_account again for that strategy alone ("strategyIds": ["${strategy.id}"]), then run ${STRATEGY_SNAPSHOT}`
-    };
-  }
-  const holdings = strategy.holdings.map((h) => ({ pool: h.pool, pct: h.pct }));
-  const repeated = repeatedPool(snapshot.pools);
-  const total = holdings.reduce((sum, h) => sum + h.pct, 0);
-  const problems = [
-    weightsProblem(holdings, "portfolio.strategy.holdings"),
-    // A strategy's shares are the whole strategy: they total 100% (an empty strategy has none).
-    holdings.length > 0 && !(Math.abs(total - 100) <= EPSILON2) ? `portfolio.strategy.holdings: the holdings add up to ${String(total)}%, not 100%, so they are not the whole strategy` : void 0,
-    repeated === void 0 ? void 0 : `pools: the pool ${repeated} repeats`
-  ];
-  const last = snapshot.portfolio.lastRebalanceAt;
-  if (typeof last === "string" && (!isoTime.safeParse(last).success || !Number.isFinite(Date.parse(last)))) {
-    problems.push("portfolio.lastRebalanceAt: not an ISO time with a zone");
-  }
-  const problem = problems.find((p) => p !== void 0);
-  if (problem !== void 0) {
-    return { ok: false, reason: problem };
-  }
-  return {
-    ok: true,
-    value: { portfolio: { holdings, lastRebalanceAt: last }, pools: snapshot.pools }
-  };
-}
-function decisionProposal(weights) {
-  const list = weights.map((w) => ({ pool: w.pool, pct: w.pct }));
-  const problem = weightsProblem(list, "weights");
-  return problem === void 0 ? { ok: true, value: list } : { ok: false, reason: problem };
-}
-
-// src/core/mandate-policy.ts
-var WINDOW_DAYS = { "7d": 7, "30d": 30 };
-var listOrAbsent = (list) => list && list.length > 0 ? list : void 0;
-var perOrAbsent = (map) => map && Object.keys(map).length > 0 ? { per: map } : void 0;
-function toPolicy(fields) {
-  const curators = (fields.bannedCurators ?? []).flatMap(
-    (curator) => curator.address === null ? [] : [curator.address]
-  );
-  const bannedProtocols = listOrAbsent(fields.bannedProtocols);
-  const bannedCurators = listOrAbsent(curators);
-  const chain = perOrAbsent(fields.maxPerChainPct);
-  const asset = perOrAbsent(fields.maxPerAssetPct);
-  return {
-    universe: {
-      assets: fields.allowedAssets,
-      chains: fields.allowedChains,
-      ...bannedProtocols ? { bannedProtocols } : {},
-      ...bannedCurators ? { bannedCurators } : {},
-      minPoolTvlUsd: fields.minPoolTvlUsd
-    },
-    caps: {
-      pool: { any: fields.maxPerPoolPct },
-      protocol: { any: fields.maxPerProtocolPct },
-      ...chain ? { chain } : {},
-      ...asset ? { asset } : {}
-    },
-    rebalance: {
-      yieldWindowDays: WINDOW_DAYS[fields.yieldWindow],
-      minGainPp: fields.minNetGainPp,
-      minDaysBetweenMoves: fields.minDaysBetweenMoves,
-      breachForcesMove: fields.breachForcesMove
-    }
-  };
-}
-
-// src/use-cases/read-decision-files.ts
-var FILE_FLAGS = [
-  { field: "mandate", flag: "--mandate", from: "brava-treasury mandate set" },
-  { field: "snapshot", flag: "--snapshot", from: "brava-treasury snapshot" },
-  { field: "proposal", flag: "--proposal", from: "brava-treasury decide" }
-];
-var MAX_PROBLEMS_SHOWN = 3;
-function readMandate(text, file) {
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return { ok: false, reason: "it is not JSON" };
-  }
-  const check = `run brava-treasury mandate check --mandate ${file}`;
-  if (!isPlainObject(json)) {
-    return { ok: false, reason: "it is not a mandate.v1 object", next: check };
-  }
-  const problems = mandateProblems(json);
-  if (problems.length > 0) {
-    const shown2 = problems.slice(0, MAX_PROBLEMS_SHOWN).map((p) => `${p.field}: ${p.message.replace(/\.$/, "")}`);
-    const more = problems.length - shown2.length;
-    const list = [...shown2, ...more > 0 ? [`and ${String(more)} more`] : []].join("; ");
-    return {
-      ok: false,
-      reason: `it is not a mandate.v1 file that mandate check accepts: ${list}`,
-      next: `${check} and fix it with mandate set (a hand-edited file: copy the right kept version back)`
-    };
-  }
-  if (json.status !== "active") {
-    return {
-      ok: false,
-      reason: `it is a ${String(json.status)} version (version ${String(json.version)}), not the client's policy`,
-      next: json.status === "draft" ? `${check}; a draft needs the client's confirmation (mandate set with a confirmation) before it is the policy` : `${check}; use the active mandate.json, not a superseded version`
-    };
-  }
-  return { ok: true, value: toPolicy(json.fields) };
-}
-function parse(text, shape) {
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return { ok: false, reason: "it is not JSON" };
-  }
-  const parsed = shape.safeParse(json);
-  if (parsed.success) {
-    return { ok: true, value: parsed.data };
-  }
-  const reason = parsed.error.issues.map((issue) => `${issue.path.join(".") || "the file"}: ${issue.message}`).join("; ");
-  return { ok: false, reason };
-}
-function readOrUndefined(reader, path2) {
-  try {
-    return reader.readText(path2);
-  } catch {
-    return void 0;
-  }
-}
-function readDecisionFiles(label, paths, reader) {
-  const wanted = FILE_FLAGS.filter((file) => paths[file.field] !== void 0);
-  const read = wanted.map((file) => ({
-    ...file,
-    text: readOrUndefined(reader, paths[file.field] ?? "")
-  }));
-  const missing = read.filter((file) => file.text === void 0);
-  if (missing.length > 0) {
-    return {
-      ok: false,
-      error: makeError("MISSING_INPUT", {
-        message: `${label} cannot find the files for ${missing.map((f) => f.flag).join(", ")}.`,
-        missing: missing.map((f) => f.flag),
-        next: `create them first: ${missing.map((f) => `${f.flag} with ${f.from}`).join("; ")}`
-      })
-    };
-  }
-  const text = (field) => read.find((file) => file.field === field)?.text ?? "";
-  const mandate = readMandate(text("mandate"), paths.mandate);
-  const snapshotJson = parse(text("snapshot"), snapshotOutput);
-  const snapshot = snapshotJson.ok ? decisionSnapshot(snapshotJson.value) : snapshotJson;
-  const proposalJson = paths.proposal === void 0 ? void 0 : parse(text("proposal"), proposalFile);
-  const proposal = proposalJson?.ok ? decisionProposal(proposalJson.value.weights) : proposalJson;
-  const results = [
-    { flag: "--mandate", result: mandate },
-    { flag: "--snapshot", result: snapshot },
-    { flag: "--proposal", result: proposal }
-  ];
-  const invalid = results.flatMap(
-    ({ flag, result }) => result && !result.ok ? [{ flag, reason: result.reason, next: result.next }] : []
-  );
-  if (invalid.length > 0 || !mandate.ok || !snapshot.ok || proposal && !proposal.ok) {
-    const plain = invalid.filter((f) => f.next === void 0).map((f) => f.flag);
-    const steps = [
-      ...plain.length > 0 ? [`fix ${plain.join(" ")}: each must be a JSON file of the right shape`] : [],
-      ...invalid.flatMap((f) => f.next === void 0 ? [] : [`for ${f.flag}, ${f.next}`])
-    ];
-    return {
-      ok: false,
-      error: makeError("INVALID_INPUT", {
-        message: `${label} cannot read ${invalid.map((f) => `${f.flag} (${f.reason})`).join(", ")}.`,
-        missing: invalid.map((f) => f.flag),
-        next: steps.join("; ")
-      })
-    };
-  }
-  return {
-    ok: true,
-    files: {
-      policy: mandate.value,
-      portfolio: snapshot.value.portfolio,
-      pools: snapshot.value.pools,
-      proposal: proposal?.ok ? proposal.value : void 0
-    }
-  };
-}
-
-// src/use-cases/check-compliance.ts
-function runComply(request, deps) {
-  const checked = checkInput("comply", complyInput, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  const read = readDecisionFiles("comply", checked.input, deps.reader);
-  if (!read.ok) {
-    return read.error;
-  }
-  const { policy, portfolio, pools } = read.files;
-  const result = checkHoldings(policy, portfolio.holdings, pools);
-  return checkOutput("comply", complyOutput, {
-    schema: "comply.output.v1",
-    ok: true,
-    pass: result.pass,
-    rules: result.rules
-  });
-}
-
-// src/use-cases/check-proposal.ts
-function runPolicyCheck(request, deps) {
-  const checked = checkInput("policy-check", policyCheckInput, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  const read = readDecisionFiles("policy-check", checked.input, deps.reader);
-  if (!read.ok) {
-    return read.error;
-  }
-  const { policy, pools, proposal } = read.files;
-  const result = checkProposal(policy, proposal ?? [], pools);
-  return checkOutput("policy-check", policyCheckOutput, {
-    schema: "policy-check.output.v1",
-    ok: true,
-    pass: result.pass,
-    rules: result.rules
-  });
-}
-
-// src/core/report-check.ts
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var DATE_PATTERN = new RegExp(`\\b\\d{1,2} (?:${MONTHS.join("|")})\\b`, "g");
-var NUMBER_PATTERN = /(?<![A-Za-z0-9.,])(?:[-\u2212]\$?)?\.?[A-Za-z]*\d[\dA-Za-z]*(?:[.,]\d+[A-Za-z]*)*/g;
-var PLAIN_NUMBER = /^[-−]?\$?\d+(?:,\d{3})*(?:\.\d+)?$/;
-var HEADING_LIKE = [/^#/, /^\*\*/, /^[A-Za-z][A-Za-z ]{0,39}:/];
-var isBlank = (text) => text.trim() === "";
-var isHeadingLike = (text) => HEADING_LIKE.some((pattern2) => pattern2.test(text));
-var escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function dateLabel(value) {
-  const parts = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
-  const month = parts ? MONTHS[Number(parts[2]) - 1] : void 0;
-  return parts && month ? `${Number(parts[3])} ${month}` : void 0;
-}
-function expectedDateOf(spec, facts) {
-  return dateLabel(facts.find((fact2) => fact2.id === spec.header.dateFact)?.value);
-}
-var isWordChar = (char) => char !== void 0 && /[\p{L}\p{N}]/u.test(char);
-function blankWholeWords(text, value) {
-  let out = "";
-  let at = 0;
-  while (at < text.length) {
-    const found = text.indexOf(value, at);
-    if (found === -1) {
-      break;
-    }
-    const end = found + value.length;
-    const formattedNumberFollows = /\d$/.test(value) && /[.,]/.test(text[end] ?? "") && /\d/.test(text[end + 1] ?? "");
-    if (!isWordChar(text[found - 1]) && !isWordChar(text[end]) && !formattedNumberFollows) {
-      out += `${text.slice(at, found)} `;
-      at = end;
-    } else {
-      out += text.slice(at, found + 1);
-      at = found + 1;
-    }
-  }
-  return out + text.slice(at);
-}
-var decimalsOf = (shown2) => (shown2.split(".")[1] ?? "").length;
-var valueOf = (shown2) => Number(shown2.replace(/[,$]/g, "").replace(/\u2212/g, "-"));
-var unsourced = (line, shown2, owner) => finding("number.unsourced", `line ${line}: ${shown2} is not in the fact ledger.`, owner);
-var equalsFact = (shown2, fact2) => typeof fact2.value === "number" && round(fact2.value, decimalsOf(shown2)) === valueOf(shown2);
-function cutParts(spec, lines, headerLine) {
-  const parts = [];
-  const seen = /* @__PURE__ */ new Set();
-  let current;
-  lines.forEach((text, index) => {
-    const number = index + 1;
-    if (number <= headerLine || isBlank(text)) {
-      return;
-    }
-    const section = spec.sections.find((s) => text.startsWith(s.prefix));
-    if (section && !seen.has(section.name)) {
-      seen.add(section.name);
-      current = { kind: "section", name: section.name, lines: [number] };
-      parts.push(current);
-    } else if (section || isHeadingLike(text) || current === void 0) {
-      current = { kind: "block", lines: [number] };
-      parts.push(current);
-    } else {
-      current.lines.push(number);
-    }
-  });
-  return parts;
-}
-var finding = (rule, message, owner) => ({
-  rule,
-  severity: "error",
-  message,
-  ...owner ? { owner } : {}
-});
-var wrongDate = (line, date, expected, owner) => finding(
-  "date.wrong",
-  `line ${line}: the date ${date} is not the date of the data (${expected}).`,
-  owner
-);
-function headerFindings(spec, text, line, expected) {
-  const owner = { type: "header" };
-  const match = new RegExp(spec.header.pattern).exec(text);
-  if (!match) {
-    return [
-      finding(
-        "header",
-        `line ${line}: the first line must look like "${spec.header.example}".`,
-        owner
-      )
-    ];
-  }
-  const date = match.groups?.date;
-  return date !== void 0 && expected !== void 0 && date !== expected ? [wrongDate(line, date, expected, owner)] : [];
-}
-function structureFindings(spec, parts) {
-  const found = parts.flatMap((part) => part.kind === "section" ? [part.name] : []);
-  const specNames = spec.sections.map((section) => section.name);
-  const missing = specNames.filter((name) => !found.includes(name)).map(
-    (name) => finding("section.missing", `The section "${name}" is missing.`, { type: "section", name })
-  );
-  const expectedOrder = specNames.filter((name) => found.includes(name));
-  const ordered = found.every((name, index) => name === expectedOrder[index]);
-  const order = ordered ? [] : [
-    finding(
-      "section.order",
-      `The sections are in the order ${found.join(", ")}; the spec's order is ${specNames.join(", ")}.`
-    )
-  ];
-  const extra = parts.flatMap(
-    (part) => part.kind === "block" ? [
-      finding(
-        "section.extra",
-        `line ${part.lines[0]} starts text outside the spec's sections.`,
-        { type: "outside" }
-      )
-    ] : []
-  );
-  return [...missing, ...order, ...extra];
-}
-function bannedFindings(spec, text, line, owner) {
-  const patterns = spec.bannedPatterns.flatMap((banned) => {
-    const match = new RegExp(banned.pattern).exec(text);
-    return match ? [finding(banned.rule, `line ${line} ${banned.message}: ${match[0]}.`, owner)] : [];
-  });
-  const words = spec.bannedWords.filter((word) => new RegExp(`\\b${escapeRegExp(word)}\\b`, "i").test(text)).map((word) => finding("banned-word", `line ${line} uses the banned word "${word}".`, owner));
-  return [...patterns, ...words];
-}
-function withoutNonNumbers(spec, text) {
-  return [...spec.bannedPatterns.map((banned) => banned.pattern), ...spec.ignorePatterns].reduce(
-    (rest, pattern2) => rest.replace(new RegExp(pattern2, "g"), " "),
-    text
-  );
-}
-function withoutHeaderDate(spec, text) {
-  const match = new RegExp(spec.header.pattern).exec(text);
-  if (!match) {
-    return void 0;
-  }
-  const date = match.groups?.date;
-  if (date === void 0) {
-    return text;
-  }
-  const at = match.index + match[0].indexOf(date);
-  return `${text.slice(0, at)} ${text.slice(at + date.length)}`;
-}
-function bodyFindings(spec, text, line, owner, facts, expected) {
-  const textValues = facts.flatMap((fact2) => typeof fact2.value === "string" && fact2.value !== "" ? [fact2.value] : []).sort((a, b) => b.length - a.length);
-  const rest = textValues.reduce(blankWholeWords, withoutNonNumbers(spec, text));
-  const dateFindings = [];
-  const undated = expected === void 0 ? rest : rest.replace(DATE_PATTERN, (date) => {
-    if (date !== expected) {
-      dateFindings.push(wrongDate(line, date, expected, owner));
-    }
-    return " ";
-  });
-  const numbers = undated.match(NUMBER_PATTERN) ?? [];
-  const numberFindings = numbers.flatMap((shown2) => {
-    if (!PLAIN_NUMBER.test(shown2)) {
-      return [unsourced(line, shown2, owner)];
-    }
-    if (decimalsOf(shown2) > spec.maxDecimals) {
-      return [
-        finding(
-          "decimals",
-          `line ${line}: ${shown2} has more than ${spec.maxDecimals} decimals.`,
-          owner
-        )
-      ];
-    }
-    return facts.some((fact2) => equalsFact(shown2, fact2)) ? [] : [unsourced(line, shown2, owner)];
-  });
-  return { findings: [...dateFindings, ...numberFindings], numbers };
-}
-function ownerOfLines(parts, headerLine) {
-  const owners = /* @__PURE__ */ new Map([[headerLine, { type: "header" }]]);
-  for (const part of parts) {
-    const owner = part.kind === "section" ? { type: "section", name: part.name } : { type: "block" };
-    part.lines.forEach((line) => owners.set(line, owner));
-  }
-  return owners;
-}
-function requiredFindings(spec, parts, shown2, facts, lines) {
-  return spec.sections.flatMap((section) => {
-    const part = parts.find((p) => p.kind === "section" && p.name === section.name);
-    const isFallback = part !== void 0 && part.lines.length === 1 && lines[(part.lines[0] ?? 1) - 1]?.trim() === section.fallback;
-    if (!part || isFallback) {
-      return [];
-    }
-    const numbers = part.lines.flatMap((line) => shown2.get(line) ?? []);
-    return section.requiredFacts.flatMap((id) => {
-      const fact2 = facts.find((f) => f.id === id);
-      if (!fact2) {
-        return [
-          finding(
-            "fact.required",
-            `The section "${section.name}" must use its fallback sentence: the fact ledger has no ${id}.`,
-            { type: "section", name: section.name }
-          )
-        ];
-      }
-      if (fact2.value === 0 || numbers.some((number) => equalsFact(number, fact2))) {
-        return [];
-      }
-      return [
-        finding(
-          "fact.required",
-          `The section "${section.name}" does not show ${fact2.label} (${fact2.id}).`,
-          { type: "section", name: section.name }
-        )
-      ];
-    });
-  });
-}
-function analyzeDraft(spec, draft, facts) {
-  const lines = draft.split(/\r?\n/);
-  const nonBlank = lines.filter((text) => !isBlank(text)).length;
-  const headerLine = Math.max(1, lines.findIndex((text) => !isBlank(text)) + 1);
-  const expectedDate = expectedDateOf(spec, facts);
-  const parts = cutParts(spec, lines, headerLine);
-  const owners = ownerOfLines(parts, headerLine);
-  const length = nonBlank > spec.maxLines ? [
-    finding(
-      "length",
-      `The draft has ${nonBlank} lines; the spec allows at most ${spec.maxLines}.`
-    )
-  ] : [];
-  const perLine = [];
-  const shown2 = /* @__PURE__ */ new Map();
-  lines.forEach((text, index) => {
-    const owner = owners.get(index + 1);
-    if (!owner) {
-      return;
-    }
-    perLine.push(...bannedFindings(spec, text, index + 1, owner));
-    const checked = owner.type === "header" ? withoutHeaderDate(spec, text) : text;
-    if (checked !== void 0) {
-      const body = bodyFindings(spec, checked, index + 1, owner, facts, expectedDate);
-      perLine.push(...body.findings);
-      if (owner.type !== "header") {
-        shown2.set(index + 1, body.numbers);
-      }
-    }
-  });
-  const findings = [
-    ...length,
-    ...headerFindings(spec, lines[headerLine - 1] ?? "", headerLine, expectedDate),
-    ...structureFindings(spec, parts),
-    ...perLine,
-    ...requiredFindings(spec, parts, shown2, facts, lines)
-  ];
-  return { lines, headerLine, parts, findings, expectedDate };
-}
-function checkReport(spec, draft, facts) {
-  const findings = analyzeDraft(spec, draft, facts).findings.map(({ rule, severity, message }) => ({
-    rule,
-    severity,
-    message
-  }));
-  return { pass: findings.length === 0, findings };
-}
-
-// data/report-specs/digest.json
-var digest_default = {
-  schema: "report-spec.v1",
-  name: "digest",
-  maxLines: 12,
-  maxDecimals: 2,
-  header: {
-    pattern: "^Brava digest \xB7 (?<date>\\d{1,2} [A-Z][a-z]{2})(?: \xB7 \\S.*)?$",
-    dateFact: "asOf.date",
-    example: "Brava digest \xB7 8 Dec \xB7 Strategy 61",
-    fallback: "Brava digest \xB7 {date}"
-  },
-  sections: [
-    {
-      name: "Balance",
-      prefix: "Balance:",
-      requiredFacts: ["portfolio.totalUsd"],
-      fallback: "Balance: Brava did not return it today."
-    },
-    {
-      name: "Yield",
-      prefix: "Yield:",
-      requiredFacts: ["portfolio.apyPct"],
-      fallback: "Yield: Brava did not return it today."
-    },
-    {
-      name: "Flags on held pools",
-      prefix: "Flags on held pools:",
-      requiredFacts: ["portfolio.flaggedPoolCount"],
-      fallback: "Flags on held pools: Brava did not return them today."
-    },
-    {
-      name: "Waiting for signature",
-      prefix: "Waiting for signature:",
-      requiredFacts: ["portfolio.waitingForSignature"],
-      fallback: "Waiting for signature: Brava did not return it today."
-    }
-  ],
-  bannedWords: ["safe", "safest", "guaranteed", "risk-free", "recommend", "recommended"],
-  bannedPatterns: [
-    {
-      rule: "no-ids",
-      pattern: "\\b(?:tgt|tg|pf|ws|ex|tx|wr)_[A-Za-z0-9]+\\b|\\b0x[0-9a-fA-F]{8,}\\b|\\bc[a-z0-9]{24}\\b|\\b[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}\\b",
-      message: "shows a raw id"
-    },
-    {
-      rule: "no-tool-names",
-      pattern: "\\bbrava_[a-z_]+\\b",
-      message: "names a tool"
-    },
-    {
-      rule: "no-timestamps",
-      pattern: "\\b\\d{4}-\\d{2}-\\d{2}(?:T[0-9:.]+Z?)?",
-      message: "shows a long timestamp"
-    }
-  ],
-  ignorePatterns: ["\\b\\d+-day\\b"]
-};
-
-// src/contracts/report-spec.ts
-var pattern = external_exports.string().min(1);
-var reportSection = external_exports.object({
-  name: external_exports.string().min(1),
-  prefix: external_exports.string().min(1),
-  requiredFacts: external_exports.array(external_exports.string().min(1)),
-  fallback: external_exports.string().min(1)
-}).strict();
-var reportSpecV1 = external_exports.object({
-  schema: external_exports.literal("report-spec.v1"),
-  name: external_exports.string().min(1),
-  maxLines: external_exports.number().int().positive().describe("At most this many non-blank lines."),
-  maxDecimals: external_exports.number().int().min(0),
-  header: external_exports.object({
-    pattern: pattern.describe(
-      "The first line must match; a named group `date` holds the date."
-    ),
-    dateFact: external_exports.string().min(1).describe("The fact whose date the header must show."),
-    example: external_exports.string().min(1),
-    fallback: external_exports.string().min(1).describe('`{date}` is replaced by the date fact, as "8 Dec".')
-  }).strict(),
-  sections: external_exports.array(reportSection).min(1),
-  bannedWords: external_exports.array(external_exports.string().min(1)),
-  bannedPatterns: external_exports.array(
-    external_exports.object({ rule: external_exports.string().min(1), pattern, message: external_exports.string().min(1) }).strict()
-  ),
-  ignorePatterns: external_exports.array(pattern).describe("Text that is not a number, removed before the number check.")
-}).strict();
-
-// src/use-cases/report-specs.ts
-var REPORT_SPECS = {
-  digest: reportSpecV1.parse(digest_default)
-};
-function findReportSpec(name) {
-  return Object.hasOwn(REPORT_SPECS, name) ? REPORT_SPECS[name] : void 0;
-}
-
-// src/use-cases/check-report.ts
-function unknownSpecError(label, name) {
-  return makeError("INVALID_INPUT", {
-    message: `${label} has no spec called ${name}.`,
-    missing: ["--spec"],
-    next: `use --spec ${Object.keys(REPORT_SPECS).join(", ")}`
-  });
-}
-function runReportCheck(request, deps) {
-  const checked = checkInput("report check", reportCheckInput, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  const { draft, spec: specName2, facts } = checked.input;
-  const spec = findReportSpec(specName2);
-  if (!spec) {
-    return unknownSpecError("report check", specName2);
-  }
-  const draftFile = readTextFile(deps.reader, draft, "--draft", {
-    label: "report check",
-    next: "save the draft in a file and pass --draft <file>"
-  });
-  if (!draftFile.ok) {
-    return draftFile.error;
-  }
-  const factsFile = readContractFile(deps.reader, facts, "--facts", factsOutput, {
-    label: "report check",
-    contractName: "facts.output.v1",
-    next: "run brava-treasury facts --snapshot <file> --out <file> and pass it as --facts"
-  });
-  if (!factsFile.ok) {
-    return factsFile.error;
-  }
-  const result = checkReport(spec, draftFile.text, factsFile.value.facts);
-  return checkOutput("report check", reportCheckOutput, {
-    schema: "report-check.output.v1",
-    ok: true,
-    ...result
-  });
-}
-
-// src/core/allocate.ts
-var FULL = 1e4;
-function capHundredths(cap) {
-  return Math.floor(cap * 100 + 1e-9);
-}
-function byYield(a, b) {
-  const diff = (b.apyPct ?? 0) - (a.apyPct ?? 0);
-  if (diff !== 0) {
-    return diff;
-  }
-  if (a.pool === b.pool) {
-    return 0;
-  }
-  return a.pool < b.pool ? -1 : 1;
-}
-function allocate(policy, eligible) {
-  const used = /* @__PURE__ */ new Map();
-  const usedKey = (pool, dimension) => `${dimension}:${groupOf(dimension, keyOf(pool, dimension))}`;
-  let left = FULL;
-  const weights = [];
-  for (const pool of [...eligible].sort(byYield)) {
-    if (left === 0) {
-      break;
-    }
-    let room = left;
-    for (const dimension of CAP_DIMENSIONS) {
-      const cap = capOf(policy, dimension, keyOf(pool, dimension));
-      if (cap !== void 0) {
-        const taken = used.get(usedKey(pool, dimension)) ?? 0;
-        room = Math.min(room, Math.max(0, capHundredths(cap) - taken));
-      }
-    }
-    if (room <= 0) {
-      continue;
-    }
-    for (const dimension of CAP_DIMENSIONS) {
-      const key = usedKey(pool, dimension);
-      used.set(key, (used.get(key) ?? 0) + room);
-    }
-    left -= room;
-    weights.push({ pool: pool.pool, pct: room / 100 });
-  }
-  return left === 0 ? { ok: true, weights } : { ok: false };
-}
-
-// src/core/eligibility.ts
-function exclusionOf(policy, pool) {
-  const { universe } = policy;
-  if (pool.status === void 0) {
-    return "UNKNOWN_STATUS";
-  }
-  if (pool.status === "paused") {
-    return "POOL_PAUSED";
-  }
-  if (pool.status === "closed") {
-    return "POOL_CLOSED";
-  }
-  if (!includesNoCase(universe.assets ?? [], pool.asset)) {
-    return "ASSET_NOT_ALLOWED";
-  }
-  if (!includesNoCase(universe.chains ?? [], pool.chain)) {
-    return "CHAIN_NOT_ALLOWED";
-  }
-  if (protocolBanned(universe.bannedProtocols ?? [], pool.protocol)) {
-    return "PROTOCOL_BANNED";
-  }
-  const bannedCurators = universe.bannedCurators ?? [];
-  if (bannedCurators.length > 0) {
-    if (pool.curator === void 0) {
-      return "UNKNOWN_CURATOR";
-    }
-    if (pool.curator !== null && includesNoCase(bannedCurators, pool.curator)) {
-      return "CURATOR_BANNED";
-    }
-  }
-  if (universe.minPoolTvlUsd !== void 0) {
-    if (pool.tvlUsd === void 0) {
-      return "UNKNOWN_TVL";
-    }
-    if (pool.tvlUsd < universe.minPoolTvlUsd) {
-      return "POOL_TOO_SMALL";
-    }
-  }
-  if (pool.apyPct === void 0) {
-    return "UNKNOWN_YIELD";
-  }
-  return void 0;
-}
-function eligiblePools(policy, pools) {
-  const result = { eligible: [], excluded: [] };
-  for (const pool of pools) {
-    const reason = exclusionOf(policy, pool);
-    if (reason === void 0) {
-      result.eligible.push(pool);
-    } else {
-      result.excluded.push({ pool: pool.pool, reason });
-    }
-  }
-  return result;
-}
-
-// src/core/decide.ts
-var DAY_MS = 864e5;
-var DEFAULT_WINDOW_DAYS = 30;
-function poolsForWindow(pools, windowDays) {
-  if (windowDays === 30) {
-    return pools;
-  }
-  if (windowDays === 7 && pools.some((pool) => pool.apy7dPct !== void 0)) {
-    return pools.map((pool) => ({ ...pool, apyPct: pool.apy7dPct }));
-  }
-  return void 0;
-}
-function insufficient(reason, missing, flip, gainPp = null) {
-  return { outcome: "INSUFFICIENT_DATA", reason, weights: [], gainPp, flip, missing };
-}
-function missingFields(policy) {
-  const missing = [];
-  if (policy.universe.assets === void 0) {
-    missing.push("mandate.universe.assets");
-  }
-  if (policy.universe.chains === void 0) {
-    missing.push("mandate.universe.chains");
-  }
-  if (policy.rebalance.minGainPp === void 0) {
-    missing.push("mandate.rebalance.minGainPp");
-  }
-  if (policy.rebalance.minDaysBetweenMoves === void 0) {
-    missing.push("mandate.rebalance.minDaysBetweenMoves");
-  }
-  if (policy.rebalance.breachForcesMove === void 0) {
-    missing.push("mandate.rebalance.breachForcesMove");
-  }
-  return missing.sort();
-}
-function yieldOf(weights, byId) {
-  return weights.reduce((sum, w) => sum + w.pct * (byId.get(w.pool)?.apyPct ?? 0) / 100, 0);
-}
-function sameWeights(a, b) {
-  const asSet = (ws) => new Set(ws.filter((w) => w.pct > 0).map((w) => `${w.pool}\0${Math.round(w.pct * 100)}`));
-  const left = asSet(a);
-  const right = asSet(b);
-  return left.size === right.size && [...left].every((entry) => right.has(entry));
-}
-function decide(policy, portfolio, snapshotPools, now) {
-  const missing = missingFields(policy);
-  const { minGainPp, minDaysBetweenMoves, breachForcesMove } = policy.rebalance;
-  if (missing.length > 0 || minGainPp === void 0 || minDaysBetweenMoves === void 0 || breachForcesMove === void 0) {
-    return insufficient(
-      "MISSING_FIELD",
-      missing,
-      `a mandate with ${missing.join(", ")} would let the engine decide`
-    );
-  }
-  const windowDays = policy.rebalance.yieldWindowDays ?? DEFAULT_WINDOW_DAYS;
-  const pools = poolsForWindow(snapshotPools, windowDays);
-  if (pools === void 0) {
-    return insufficient(
-      "YIELD_WINDOW_UNAVAILABLE",
-      [`snapshot.pools[].apy${windowDays}d`],
-      "a 30-day yield window would let the engine decide"
-    );
-  }
-  const byId = new Map(pools.map((pool) => [pool.pool, pool]));
-  const held = portfolio.holdings.filter((w) => w.pct > 0);
-  const unknownHeld = held.filter((w) => byId.get(w.pool)?.apyPct === void 0);
-  if (unknownHeld.length > 0) {
-    return insufficient(
-      "MISSING_POOL_DATA",
-      unknownHeld.map((w) => `snapshot.pools.${w.pool}`),
-      "data for every held pool would let the engine decide"
-    );
-  }
-  const target = allocate(policy, eligiblePools(policy, pools).eligible);
-  if (!target.ok) {
-    return insufficient(
-      "NOT_ENOUGH_POOLS",
-      [],
-      "more pools that pass the filters, or wider caps, would let 100% be placed"
-    );
-  }
-  const gainPp = round4(yieldOf(target.weights, byId) - yieldOf(portfolio.holdings, byId));
-  const hold = (reason, flip) => ({
-    outcome: "HOLD",
-    reason,
-    weights: held.map((w) => ({ pool: w.pool, pct: w.pct })),
-    gainPp,
-    flip,
-    missing: []
-  });
-  const historyUnknown = portfolio.lastRebalanceAt === void 0;
-  const unknownHistory = () => insufficient(
-    "UNKNOWN_REBALANCE_HISTORY",
-    ["snapshot.portfolio.lastRebalanceAt"],
-    "a known last rebalance date would let the engine decide",
-    gainPp
-  );
-  const unforced = () => {
-    if (sameWeights(target.weights, held)) {
-      return hold(
-        "AT_TARGET",
-        `a pool with a higher ${String(windowDays)}-day yield within the caps would give REBALANCE`
-      );
-    }
-    if (gainPp < minGainPp) {
-      return hold(
-        "GAIN_BELOW_MINIMUM",
-        `a gain of at least ${String(minGainPp)} points would give REBALANCE`
-      );
-    }
-    const last = portfolio.lastRebalanceAt;
-    if (typeof last === "string") {
-      const lastMs = new Date(last).getTime();
-      const waitMs = minDaysBetweenMoves * DAY_MS;
-      if (new Date(now).getTime() - lastMs < waitMs) {
-        return hold(
-          "TOO_SOON",
-          `from ${new Date(lastMs + waitMs).toISOString()} the same data would give REBALANCE`
-        );
-      }
-    }
-    if (historyUnknown) {
-      return unknownHistory();
-    }
-    return {
-      outcome: "REBALANCE",
-      reason: "GAIN_ABOVE_MINIMUM",
-      weights: target.weights,
-      gainPp,
-      flip: `a gain below ${String(minGainPp)} points would give HOLD`,
-      missing: []
-    };
-  };
-  const knownBreach = checkHoldings(policy, portfolio.holdings, pools).rules.some(
-    (rule) => rule.result === "fail" && rule.actual !== null
-  );
-  if (breachForcesMove && knownBreach) {
-    if (historyUnknown) {
-      return unknownHistory();
-    }
-    return {
-      outcome: "REBALANCE",
-      reason: "LIMIT_BREACH",
-      weights: target.weights,
-      gainPp,
-      flip: `holding within every limit would give ${unforced().outcome}`,
-      missing: []
-    };
-  }
-  return unforced();
-}
-
-// src/use-cases/decide-rebalance.ts
-function runDecide(request, deps) {
-  const checked = checkInput("decide", decideInput, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  if (!Number.isFinite(Date.parse(checked.input.now))) {
-    return makeError("INVALID_INPUT", {
-      message: `decide got --now ${checked.input.now}, which is not a real time.`,
-      missing: ["--now"],
-      next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
-    });
-  }
-  const read = readDecisionFiles(
-    "decide",
-    { mandate: checked.input.mandate, snapshot: checked.input.snapshot },
-    deps.reader
-  );
-  if (!read.ok) {
-    return read.error;
-  }
-  const { policy, portfolio, pools } = read.files;
-  const decision = decide(policy, portfolio, pools, checked.input.now);
-  return checkOutput("decide", decideOutput, {
-    schema: "decide.output.v1",
-    ok: true,
-    outcome: decision.outcome,
-    reason: decision.reason,
-    weights: decision.weights,
-    gainPp: decision.gainPp,
-    flip: decision.flip,
-    missing: decision.missing
-  });
-}
-
-// src/use-cases/doctor.ts
-var WORKSPACE_FILES = workspace_files_default;
-function runDoctor(request, deps) {
-  const checked = checkInput("doctor", doctorInput, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  const dir = checked.input.in ?? ".";
-  const answer = doctorAnswer({
-    version: deps.runtime.version,
-    nodeVersion: deps.runtime.nodeVersion,
-    dir,
-    files: WORKSPACE_FILES,
-    present: WORKSPACE_FILES.map((file) => deps.files.exists(pathInFolder(dir, file.name)))
-  });
-  return checkOutput("doctor", doctorOutput, answer);
-}
-
-// src/core/report-render.ts
-var HEADER_NAME = "header";
-var OUTSIDE_NAME = "outside the sections";
-function reasonOf(analysis, belongs) {
-  const rules = analysis.findings.flatMap((f) => f.owner && belongs(f.owner) ? [f.rule] : []);
-  return [...new Set(rules)].join(", ");
-}
-function headerFallback(spec, expectedDate) {
-  const { fallback } = spec.header;
-  return expectedDate === void 0 ? (fallback.split("{date}")[0] ?? "").replace(/[\s\p{P}\p{S}]+$/u, "") : fallback.replace("{date}", expectedDate);
-}
-function renderReport(spec, analysis) {
-  const fallbacks = [];
-  const headerReason = reasonOf(analysis, (o) => o.type === "header");
-  if (headerReason) {
-    fallbacks.push({ section: HEADER_NAME, reason: headerReason });
-  }
-  const header = headerReason ? headerFallback(spec, analysis.expectedDate) : analysis.lines[analysis.headerLine - 1] ?? "";
-  const blocks = spec.sections.map((section) => {
-    const reason = reasonOf(analysis, (o) => o.type === "section" && o.name === section.name);
-    const part = analysis.parts.find((p) => p.kind === "section" && p.name === section.name);
-    if (reason || !part) {
-      fallbacks.push({ section: section.name, reason });
-      return { name: section.name, lines: [section.fallback], replaced: true };
-    }
-    return {
-      name: section.name,
-      lines: part.lines.map((line) => analysis.lines[line - 1] ?? ""),
-      replaced: false
-    };
-  });
-  const outsideReason = reasonOf(analysis, (o) => o.type === "outside");
-  if (outsideReason) {
-    fallbacks.push({ section: OUTSIDE_NAME, reason: outsideReason });
-  }
-  const lengthReason = shortenToFit(spec, blocks);
-  fallbacks.push(...lengthReason.map((name) => ({ section: name, reason: "length" })));
-  const text = [header, ...blocks.flatMap((block) => block.lines)].join("\n");
-  return { text: `${text}
-`, fallbacks };
-}
-function shortenToFit(spec, blocks) {
-  const shortened = [];
-  const total = () => 1 + blocks.reduce((sum, block) => sum + block.lines.length, 0);
-  for (const section of [...spec.sections].reverse()) {
-    if (total() <= spec.maxLines) {
-      break;
-    }
-    const block = blocks.find((b) => b.name === section.name);
-    if (block && !block.replaced && block.lines.length > 1) {
-      block.lines = [section.fallback];
-      block.replaced = true;
-      shortened.push(section.name);
-    }
-  }
-  return shortened;
-}
-
-// src/use-cases/render-report.ts
-function runReportRender(request, deps) {
-  const checked = checkInput("report render", reportRenderInput, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  const { draft, spec: specName2, facts, out } = checked.input;
-  const spec = findReportSpec(specName2);
-  if (!spec) {
-    return unknownSpecError("report render", specName2);
-  }
-  const draftFile = readTextFile(deps.reader, draft, "--draft", {
-    label: "report render",
-    next: "save the draft in a file and pass --draft <file>"
-  });
-  if (!draftFile.ok) {
-    return draftFile.error;
-  }
-  const factsFile = readContractFile(deps.reader, facts, "--facts", factsOutput, {
-    label: "report render",
-    contractName: "facts.output.v1",
-    next: "run brava-treasury facts --snapshot <file> --out <file> and pass it as --facts"
-  });
-  if (!factsFile.ok) {
-    return factsFile.error;
-  }
-  const analysis = analyzeDraft(spec, draftFile.text, factsFile.value.facts);
-  const { text, fallbacks } = renderReport(spec, analysis);
-  const answer = checkOutput("report render", reportRenderOutput, {
-    schema: "report-render.output.v1",
-    ok: true,
-    text,
-    fallbacks
-  });
-  if (!answer.ok) {
-    return answer;
-  }
-  return writeOut(deps.writer, out, text, "report render") ?? answer;
 }
 
 // src/core/mandate-interview.ts
-var MAX_QUESTIONS = 3;
+var MAX_QUESTIONS = 1;
 function answeredDependency(field, state) {
   if (field.dependsOn === null) {
     return void 0;
@@ -7837,6 +9232,23 @@ function answeredDependency(field, state) {
     return void 0;
   }
   return Array.isArray(given.value) ? given.value : void 0;
+}
+function riskShareGate(field, state) {
+  const dependency = field.dependsOn === null ? void 0 : catalogField(field.dependsOn);
+  const given = field.dependsOn === null ? void 0 : state.fields[field.dependsOn];
+  if (dependency === void 0 || given === void 0) {
+    return { kind: "waiting" };
+  }
+  if (given.state === "skipped") {
+    return { kind: "notApplicable" };
+  }
+  if (given.state !== "answered" || given.value === void 0) {
+    return { kind: "waiting" };
+  }
+  if (given.value === null || isEmptyRiskRules(given.value)) {
+    return { kind: "notApplicable" };
+  }
+  return fieldRule(dependency, given.value) === void 0 ? void 0 : { kind: "waiting" };
 }
 function answeredVerdict(field, given, allowed) {
   const broken = given.value === void 0 ? { message: "the answer has no value yet." } : fieldRule(field, given.value, allowed);
@@ -7860,6 +9272,12 @@ function verdictOf(field, state) {
       return { kind: "notApplicable" };
     }
     allowed = dependency.filter((item) => typeof item === "string");
+  }
+  if (RISK_SHARE_TYPES.includes(field.type)) {
+    const gate = riskShareGate(field, state);
+    if (gate !== void 0) {
+      return gate;
+    }
   }
   const given = state.fields[field.id] ?? { state: "empty" };
   if (given.state === "answered") {
@@ -7916,14 +9334,19 @@ function fieldsFromInterview(state) {
   return fields;
 }
 
-// src/use-cases/next-interview-step.ts
-function runNextInterviewStep(request, deps) {
+// src/use-cases/mandate-next.ts
+function runMandateNext(request, deps) {
   const checked = checkInput("mandate next", mandateNextInput, request);
   if (!checked.ok) {
     return checked.error;
   }
   const path2 = checked.input.state;
-  const read = readContractFile2(deps.mandates, path2, mandateInterviewV1, "mandate-interview.v1");
+  const read = readPathContractFile(
+    deps.mandates,
+    path2,
+    mandateInterviewV1,
+    "mandate-interview.v1"
+  );
   if (!read.ok) {
     return read.error;
   }
@@ -7943,12 +9366,79 @@ function runNextInterviewStep(request, deps) {
   });
 }
 
+// data/mandate-profiles.json
+var mandate_profiles_default = {
+  schema: "mandate-profiles.v1",
+  status: "placeholder",
+  notice: "Example starting values, the same for every client. Not advice: confirm or change each value.",
+  profiles: [
+    {
+      name: "conservative",
+      label: "Conservative example",
+      fields: {
+        maxPerPoolPct: 20,
+        maxPerProtocolPct: 40,
+        minPoolTvlUsd: 5e7,
+        minWithdrawableUsd: 1e6,
+        minNetGainPp: 0.5,
+        yieldWindow: "30d",
+        minDaysBetweenMoves: 14,
+        breachForcesMove: true
+      }
+    },
+    {
+      name: "balanced",
+      label: "Balanced example",
+      fields: {
+        maxPerPoolPct: 30,
+        maxPerProtocolPct: 50,
+        minPoolTvlUsd: 1e7,
+        minWithdrawableUsd: 25e4,
+        minNetGainPp: 0.3,
+        yieldWindow: "30d",
+        minDaysBetweenMoves: 7,
+        breachForcesMove: true
+      }
+    }
+  ]
+};
+
+// src/core/mandate-profiles.ts
+function loadProfiles(json) {
+  const parsed = mandateProfilesV1.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(
+      `The mandate profiles are not a valid mandate-profiles.v1: ${issues.join("; ")}`
+    );
+  }
+  return parsed.data;
+}
+var MANDATE_PROFILES = loadProfiles(mandate_profiles_default);
+
+// src/use-cases/mandate-profiles.ts
+function runMandateProfiles(request, _deps) {
+  const checked = checkInput("mandate profiles", mandateProfilesInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  return checkOutput("mandate profiles", mandateProfilesOutput, {
+    schema: "mandate-profiles.output.v1",
+    ok: true,
+    status: MANDATE_PROFILES.status,
+    notice: MANDATE_PROFILES.notice,
+    profiles: MANDATE_PROFILES.profiles
+  });
+}
+
 // src/core/mandate-render.ts
 function optionLabel(field, value) {
   return field?.options?.find((option) => option.value === value)?.label ?? value;
 }
 function usd(value) {
-  return `$${String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
+  const [whole = "", decimals] = String(value).split(".");
+  const grouped2 = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `$${decimals === void 0 ? grouped2 : `${grouped2}.${decimals}`}`;
 }
 function capMapText(field, caps, fields) {
   const dependency = field.dependsOn === null ? void 0 : catalogField(field.dependsOn);
@@ -7958,6 +9448,10 @@ function capMapText(field, caps, fields) {
 }
 var listOrNone = (items, sep) => items.length === 0 ? "none" : items.join(sep);
 function valueText(field, value, fields) {
+  const singleNumber = field.type === "usd" || field.type === "pct" || field.type === "pp" || field.type === "days";
+  if (singleNumber && (value === null || value === void 0)) {
+    return "none";
+  }
   switch (field.type) {
     case "assetList":
     case "textList":
@@ -7989,7 +9483,62 @@ function valueText(field, value, fields) {
       return String(value);
     case "boolean":
       return value === true ? "yes" : "no";
+    case "highCap":
+      return value === null ? "no limit" : `${String(value)}%`;
+    case "lowFloor":
+      return value === null || value === void 0 ? "no floor" : `${String(value)}%`;
+    case "riskRules":
+      throw new Error(`${field.id} is read back by riskRulesLines, not as one value.`);
   }
+}
+function limitText(rule, limit) {
+  if (rule.unit === "usd") {
+    return usd(limit);
+  }
+  if (rule.unit === "pp") {
+    return `${String(limit)} ${limit === 1 ? "point" : "points"}`;
+  }
+  return rule.unit === "pct" ? `${String(limit)}%` : String(limit);
+}
+function ruleLine(rule, limits3) {
+  const word = rule.direction === "atLeast" ? "from" : "up to";
+  return `- ${rule.label}: Low ${word} ${limitText(rule, limits3.low)}, Medium ${word} ${limitText(rule, limits3.medium)}, else High.`;
+}
+function sameRules(a, b) {
+  return RISK_RULES.every(({ id }) => {
+    const left = a[id];
+    const right = b[id];
+    if (left === void 0 || right === void 0) {
+      return left === right;
+    }
+    return left.low === right.low && left.medium === right.medium;
+  });
+}
+var PLACEHOLDER = "placeholder numbers not yet approved by Brava";
+function originText(value) {
+  if (value.preset === null) {
+    return "custom";
+  }
+  const preset = riskPreset(value.preset);
+  if (preset === void 0) {
+    return `custom, started from the ${value.preset} preset`;
+  }
+  if (preset.unknownData !== value.unknownData || !sameRules(preset.rules, value.rules)) {
+    return preset.status === "approved" ? `custom, started from the ${value.preset} preset` : `custom, started from the ${value.preset} preset, ${PLACEHOLDER}`;
+  }
+  return preset.status === "approved" ? `from the ${preset.name} preset` : `from the ${preset.name} preset, ${PLACEHOLDER}`;
+}
+function riskRulesLines(field, value) {
+  if (value === void 0 || value === null || isEmptyRiskRules(value)) {
+    return [`${labelOf(field)}: none.`];
+  }
+  const rules = value;
+  const missing = rules.unknownData === "high" ? "the pool counts as High" : "the pool gets no money";
+  const lines = RISK_RULES.flatMap((rule) => {
+    const limits3 = rules.rules[rule.id];
+    return limits3 === void 0 ? [] : [ruleLine(rule, limits3)];
+  });
+  return [`${labelOf(field)} (${originText(rules)}; missing data: ${missing}):`, ...lines];
 }
 function labelOf(field) {
   return field.checked === "recorded" ? `${field.label} (recorded, not checked)` : field.label;
@@ -8013,6 +9562,8 @@ function renderMandate(doc) {
     const value = doc.fields[field.id];
     if (field.type === "noteList") {
       lines.push(...notesLines(field, value ?? []));
+    } else if (field.type === "riskRules") {
+      lines.push(...riskRulesLines(field, value));
     } else {
       lines.push(`${labelOf(field)}: ${valueText(field, value ?? emptyValue(field), doc.fields)}.`);
     }
@@ -8020,14 +9571,14 @@ function renderMandate(doc) {
   return lines.join("\n");
 }
 
-// src/use-cases/render-mandate.ts
-function runRenderMandate(request, deps) {
+// src/use-cases/mandate-render.ts
+function runMandateRender(request, deps) {
   const checked = checkInput("mandate render", mandateRenderInput, request);
   if (!checked.ok) {
     return checked.error;
   }
   const path2 = checked.input.mandate;
-  const read = readContractFile2(deps.mandates, path2, anyObject, "mandate.v1");
+  const read = readPathContractFile(deps.mandates, path2, anyObject, "mandate.v1");
   if (!read.ok) {
     return read.error;
   }
@@ -8094,13 +9645,13 @@ function planVersion(args) {
     return { version, status: "draft", hash, writes: [] };
   }
   const doc = documentOf({ ...args, version, hash });
-  const text = mandateFileText(doc);
+  const text2 = mandateFileText(doc);
   if (args.confirmation === void 0) {
-    return { version, status: "draft", hash, writes: [{ target: "version", version, text }] };
+    return { version, status: "draft", hash, writes: [{ target: "version", version, text: text2 }] };
   }
   const writes = [
-    { target: "version", version, text },
-    { target: "active", text }
+    { target: "version", version, text: text2 },
+    { target: "active", text: text2 }
   ];
   const active = args.active;
   if (active !== void 0) {
@@ -8116,7 +9667,7 @@ function planVersion(args) {
   return { version, status: "active", hash, writes };
 }
 
-// src/use-cases/set-mandate-version.ts
+// src/use-cases/mandate-set.ts
 var KINDS = ["set", "restore", "interview"];
 var failed = (error) => ({ ok: false, error });
 function hashMatches(raw, doc) {
@@ -8124,12 +9675,12 @@ function hashMatches(raw, doc) {
   return mandateHash(doc.client, fields) === doc.hash;
 }
 function readKept(store, mandatePath, version) {
-  const text = store.readVersion(mandatePath, version);
-  if (text === void 0) {
+  const text2 = store.readVersion(mandatePath, version);
+  if (text2 === void 0) {
     return void 0;
   }
   try {
-    const raw = JSON.parse(text);
+    const raw = JSON.parse(text2);
     const parsed = mandateV1.safeParse(raw);
     if (!parsed.success || parsed.data.version !== version || !hashMatches(raw, parsed.data)) {
       return { trusted: false };
@@ -8235,7 +9786,7 @@ function buildFromInterview(changes, active, store, mandatePath) {
       )
     );
   }
-  const read = readContractFile2(
+  const read = readPathContractFile(
     store,
     path2,
     mandateInterviewV1,
@@ -8303,7 +9854,7 @@ function readActive(store, mandatePath) {
   if (store.readText(mandatePath) === void 0) {
     return { ok: true, active: void 0 };
   }
-  const read = readContractFile2(store, mandatePath, mandateV1, "mandate.v1");
+  const read = readPathContractFile(store, mandatePath, mandateV1, "mandate.v1");
   if (!read.ok) {
     return read;
   }
@@ -8322,7 +9873,7 @@ function readActive(store, mandatePath) {
   }
   return { ok: true, active: read.value };
 }
-function runSetMandateVersion(request, deps) {
+function runMandateSet(request, deps) {
   const checked = checkInput("mandate set", mandateSetInput, request);
   if (!checked.ok) {
     return checked.error;
@@ -8337,7 +9888,7 @@ function runSetMandateVersion(request, deps) {
       "pass --out a path outside the mandate-versions folder, or leave it out"
     );
   }
-  const read = readContractFile2(store, changesPath, mandateChangesV1, "mandate-changes.v1");
+  const read = readPathContractFile(store, changesPath, mandateChangesV1, "mandate-changes.v1");
   if (!read.ok) {
     return read.error;
   }
@@ -8452,10 +10003,3102 @@ function runSetMandateVersion(request, deps) {
   return answer;
 }
 
+// src/use-cases/policy-check.ts
+function runPolicyCheck(request, deps) {
+  const checked = checkInput("policy-check", policyCheckInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const read = readDecisionFiles("policy-check", checked.input, deps.reader);
+  if (!read.ok) {
+    return read.error;
+  }
+  const { policy, pools, proposal } = read.files;
+  const result = checkProposal(policy, proposal ?? [], poolsAtPolicyWindow(policy, pools));
+  return checkOutput("policy-check", policyCheckOutput, {
+    schema: "policy-check.output.v1",
+    ok: true,
+    pass: result.pass,
+    rules: result.rules
+  });
+}
+
+// src/core/report-check.ts
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var DATE_PATTERN = new RegExp(`\\b\\d{1,2} (?:${MONTHS.join("|")})\\b`, "g");
+var NUMBER_PATTERN = /(?<![A-Za-z0-9.,])(?:[-\u2212]\$?)?\.?[A-Za-z]*\d[\dA-Za-z]*(?:[.,]\d+[A-Za-z]*)*/g;
+var PLAIN_NUMBER = /^[-−]?\$?\d+(?:,\d{3})*(?:\.\d+)?$/;
+var HEADING_LIKE = [/^#/, /^\*\*/, /^[A-Za-z][A-Za-z ]{0,39}:/];
+var HORIZONTAL_SPACE_AT_END = /[ \t\u00A0\u202F]+$/;
+var isBlank = (text2) => text2.trim() === "";
+var isHeadingLike = (text2) => HEADING_LIKE.some((pattern2) => pattern2.test(text2));
+var escapeRegExp = (text2) => text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function dateLabel(value) {
+  const parts = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
+  const month = parts ? MONTHS[Number(parts[2]) - 1] : void 0;
+  return parts && month ? `${Number(parts[3])} ${month}` : void 0;
+}
+function expectedDateOf(spec, facts) {
+  return dateLabel(facts.find((fact3) => fact3.id === spec.header.dateFact)?.value);
+}
+var isWordChar = (char) => char !== void 0 && /[\p{L}\p{N}]/u.test(char);
+function blankWholeWords(text2, value) {
+  let out = "";
+  let at2 = 0;
+  while (at2 < text2.length) {
+    const found = text2.indexOf(value, at2);
+    if (found === -1) {
+      break;
+    }
+    const end = found + value.length;
+    const formattedNumberFollows = /\d$/.test(value) && /[.,]/.test(text2[end] ?? "") && /\d/.test(text2[end + 1] ?? "");
+    if (!isWordChar(text2[found - 1]) && !isWordChar(text2[end]) && !formattedNumberFollows) {
+      out += `${text2.slice(at2, found)} `;
+      at2 = end;
+    } else {
+      out += text2.slice(at2, found + 1);
+      at2 = found + 1;
+    }
+  }
+  return out + text2.slice(at2);
+}
+var decimalsOf = (shown2) => (shown2.split(".")[1] ?? "").length;
+var valueOf = (shown2) => Number(shown2.replace(/[,$]/g, "").replace(/\u2212/g, "-"));
+var unsourced = (line, shown2, owner) => finding("number.unsourced", `line ${line}: ${shown2} is not in the fact ledger.`, owner);
+var equalsFact = (shown2, fact3) => typeof fact3.value === "number" && (!shown2.includes("$") || fact3.unit === "USD") && round(fact3.value, decimalsOf(shown2)) === valueOf(shown2);
+function cutParts(spec, lines, headerLine) {
+  const parts = [];
+  const seen = /* @__PURE__ */ new Set();
+  let current;
+  lines.forEach((text2, index) => {
+    const number = index + 1;
+    if (number <= headerLine || isBlank(text2)) {
+      return;
+    }
+    const section = spec.sections.find((s) => text2.startsWith(s.prefix));
+    if (section && !seen.has(section.name)) {
+      seen.add(section.name);
+      current = { kind: "section", name: section.name, lines: [number] };
+      parts.push(current);
+    } else if (section || isHeadingLike(text2) || current === void 0) {
+      current = { kind: "block", lines: [number] };
+      parts.push(current);
+    } else {
+      current.lines.push(number);
+    }
+  });
+  return parts;
+}
+var finding = (rule, message, owner) => ({
+  rule,
+  severity: "error",
+  message,
+  ...owner ? { owner } : {}
+});
+var wrongDate = (line, date, expected, owner) => finding(
+  "date.wrong",
+  `line ${line}: the date ${date} is not the date of the data (${expected}).`,
+  owner
+);
+function headerFindings(spec, text2, line, expected) {
+  const owner = { type: "header" };
+  const match = new RegExp(spec.header.pattern).exec(text2);
+  if (!match) {
+    return [
+      finding(
+        "header",
+        `line ${line}: the first line must look like "${spec.header.example}".`,
+        owner
+      )
+    ];
+  }
+  const date = match.groups?.date;
+  return date !== void 0 && expected !== void 0 && date !== expected ? [wrongDate(line, date, expected, owner)] : [];
+}
+function structureFindings(spec, parts) {
+  const found = parts.flatMap((part) => part.kind === "section" ? [part.name] : []);
+  const specNames = spec.sections.map((section) => section.name);
+  const missing = specNames.filter((name) => !found.includes(name)).map(
+    (name) => finding("section.missing", `The section "${name}" is missing.`, { type: "section", name })
+  );
+  const expectedOrder = specNames.filter((name) => found.includes(name));
+  const ordered = found.every((name, index) => name === expectedOrder[index]);
+  const order = ordered ? [] : [
+    finding(
+      "section.order",
+      `The sections are in the order ${found.join(", ")}; the spec's order is ${specNames.join(", ")}.`
+    )
+  ];
+  const extra = parts.flatMap(
+    (part) => part.kind === "block" ? [
+      finding(
+        "section.extra",
+        `line ${part.lines[0]} starts text outside the spec's sections.`,
+        { type: "outside" }
+      )
+    ] : []
+  );
+  return [...missing, ...order, ...extra];
+}
+function emptySectionFindings(spec, parts, lines) {
+  return parts.flatMap((part) => {
+    if (part.kind !== "section" || part.lines.length !== 1) {
+      return [];
+    }
+    const section = spec.sections.find((s) => s.name === part.name);
+    const text2 = lines[(part.lines[0] ?? 1) - 1] ?? "";
+    return section !== void 0 && text2.slice(section.prefix.length).trim() === "" ? [
+      finding(
+        "section.empty",
+        `line ${part.lines[0]}: the section "${section.name}" has nothing after "${section.prefix.trim()}".`,
+        { type: "section", name: section.name }
+      )
+    ] : [];
+  });
+}
+function bannedFindings(spec, text2, line, owner) {
+  const patterns = spec.bannedPatterns.flatMap((banned) => {
+    const match = new RegExp(banned.pattern).exec(text2);
+    return match ? [finding(banned.rule, `line ${line} ${banned.message}: ${match[0]}.`, owner)] : [];
+  });
+  const words = spec.bannedWords.filter((word) => new RegExp(`\\b${escapeRegExp(word)}\\b`, "i").test(text2)).map((word) => finding("banned-word", `line ${line} uses the banned word "${word}".`, owner));
+  return [...patterns, ...words];
+}
+function withoutNonNumbers(spec, text2) {
+  return [...spec.bannedPatterns.map((banned) => banned.pattern), ...spec.ignorePatterns].reduce(
+    (rest, pattern2) => rest.replace(new RegExp(pattern2, "g"), " "),
+    text2
+  );
+}
+function withoutHeaderDate(spec, text2) {
+  const match = new RegExp(spec.header.pattern).exec(text2);
+  if (!match) {
+    return void 0;
+  }
+  const date = match.groups?.date;
+  if (date === void 0) {
+    return text2;
+  }
+  const at2 = match.index + match[0].indexOf(date);
+  return `${text2.slice(0, at2)} ${text2.slice(at2 + date.length)}`;
+}
+function bodyFindings(spec, text2, line, owner, facts, expected) {
+  const textValues = facts.flatMap((fact3) => typeof fact3.value === "string" && fact3.value !== "" ? [fact3.value] : []).sort((a, b) => b.length - a.length);
+  const rest = textValues.reduce(blankWholeWords, withoutNonNumbers(spec, text2));
+  const dateFindings = [];
+  const undated = expected === void 0 ? rest : rest.replace(DATE_PATTERN, (date) => {
+    if (date !== expected) {
+      dateFindings.push(wrongDate(line, date, expected, owner));
+    }
+    return " ";
+  });
+  const matches = [...undated.matchAll(NUMBER_PATTERN)].map((match) => {
+    const shown2 = match[0];
+    const before = undated.slice(0, match.index ?? 0).replace(HORIZONTAL_SPACE_AT_END, "");
+    const dollar = before.endsWith("$") && !shown2.includes("$");
+    return { shown: shown2, compared: dollar ? `$${shown2}` : shown2 };
+  });
+  const numbers = matches.map((match) => match.compared);
+  const numberFindings = matches.flatMap(({ shown: shown2, compared }) => {
+    if (!PLAIN_NUMBER.test(shown2)) {
+      return [unsourced(line, shown2, owner)];
+    }
+    if (decimalsOf(shown2) > spec.maxDecimals) {
+      return [
+        finding(
+          "decimals",
+          `line ${line}: ${shown2} has more than ${spec.maxDecimals} decimals.`,
+          owner
+        )
+      ];
+    }
+    return facts.some((fact3) => equalsFact(compared, fact3)) ? [] : [unsourced(line, compared, owner)];
+  });
+  return { findings: [...dateFindings, ...numberFindings], numbers };
+}
+function ownerOfLines(parts, headerLine) {
+  const owners = /* @__PURE__ */ new Map([[headerLine, { type: "header" }]]);
+  for (const part of parts) {
+    const owner = part.kind === "section" ? { type: "section", name: part.name } : { type: "block" };
+    part.lines.forEach((line) => owners.set(line, owner));
+  }
+  return owners;
+}
+function requiredFindings(spec, parts, shown2, facts, lines) {
+  return spec.sections.flatMap((section) => {
+    const part = parts.find((p) => p.kind === "section" && p.name === section.name);
+    const isFallback = part !== void 0 && part.lines.length === 1 && lines[(part.lines[0] ?? 1) - 1]?.trim() === section.fallback;
+    if (!part || isFallback) {
+      return [];
+    }
+    const numbers = part.lines.flatMap((line) => shown2.get(line) ?? []);
+    return section.requiredFacts.flatMap((id) => {
+      const fact3 = facts.find((f) => f.id === id);
+      if (!fact3) {
+        return [
+          finding(
+            "fact.required",
+            `The section "${section.name}" must use its fallback sentence: the fact ledger has no ${id}.`,
+            { type: "section", name: section.name }
+          )
+        ];
+      }
+      if (fact3.value === 0 || numbers.some((number) => equalsFact(number, fact3))) {
+        return [];
+      }
+      return [
+        finding(
+          "fact.required",
+          `The section "${section.name}" does not show ${fact3.label} (${fact3.id}).`,
+          { type: "section", name: section.name }
+        )
+      ];
+    });
+  });
+}
+function analyzeDraft(spec, draft, facts) {
+  const lines = draft.split(/\r?\n/);
+  const nonBlank = lines.filter((text2) => !isBlank(text2)).length;
+  const headerLine = Math.max(1, lines.findIndex((text2) => !isBlank(text2)) + 1);
+  const expectedDate = expectedDateOf(spec, facts);
+  const parts = cutParts(spec, lines, headerLine);
+  const owners = ownerOfLines(parts, headerLine);
+  const length = nonBlank > spec.maxLines ? [
+    finding(
+      "length",
+      `The draft has ${nonBlank} lines; the spec allows at most ${spec.maxLines}.`
+    )
+  ] : [];
+  const perLine = [];
+  const shown2 = /* @__PURE__ */ new Map();
+  lines.forEach((text2, index) => {
+    const owner = owners.get(index + 1);
+    if (!owner) {
+      return;
+    }
+    perLine.push(...bannedFindings(spec, text2, index + 1, owner));
+    const checked = owner.type === "header" ? withoutHeaderDate(spec, text2) : text2;
+    if (checked !== void 0) {
+      const body = bodyFindings(spec, checked, index + 1, owner, facts, expectedDate);
+      perLine.push(...body.findings);
+      if (owner.type !== "header") {
+        shown2.set(index + 1, body.numbers);
+      }
+    }
+  });
+  const findings = [
+    ...length,
+    ...headerFindings(spec, lines[headerLine - 1] ?? "", headerLine, expectedDate),
+    ...structureFindings(spec, parts),
+    ...emptySectionFindings(spec, parts, lines),
+    ...perLine,
+    ...requiredFindings(spec, parts, shown2, facts, lines)
+  ];
+  return { lines, headerLine, parts, findings, expectedDate };
+}
+function checkReport(spec, draft, facts) {
+  const findings = analyzeDraft(spec, draft, facts).findings.map(({ rule, severity, message }) => ({
+    rule,
+    severity,
+    message
+  }));
+  return { pass: findings.length === 0, findings };
+}
+
+// data/report-specs/digest.json
+var digest_default = {
+  schema: "report-spec.v1",
+  name: "digest",
+  maxLines: 12,
+  maxDecimals: 2,
+  header: {
+    pattern: "^Brava digest \xB7 (?<date>\\d{1,2} [A-Z][a-z]{2})(?: \xB7 \\S.*)?$",
+    dateFact: "asOf.date",
+    example: "Brava digest \xB7 8 Dec \xB7 Strategy 61",
+    fallback: "Brava digest \xB7 {date}"
+  },
+  sections: [
+    {
+      name: "Balance",
+      prefix: "Balance:",
+      requiredFacts: ["portfolio.totalUsd"],
+      fallback: "Balance: Brava did not return it today."
+    },
+    {
+      name: "Yield",
+      prefix: "Yield:",
+      requiredFacts: ["portfolio.apyPct"],
+      fallback: "Yield: Brava did not return it today."
+    },
+    {
+      name: "Flags on held pools",
+      prefix: "Flags on held pools:",
+      requiredFacts: ["portfolio.flaggedPoolCount"],
+      fallback: "Flags on held pools: Brava did not return them today."
+    },
+    {
+      name: "Waiting for signature",
+      prefix: "Waiting for signature:",
+      requiredFacts: ["portfolio.waitingForSignature"],
+      fallback: "Waiting for signature: Brava did not return it today."
+    }
+  ],
+  bannedWords: ["safe", "safest", "guaranteed", "risk-free", "recommend", "recommended"],
+  bannedPatterns: [
+    {
+      rule: "no-ids",
+      pattern: "\\b(?:tgt|tg|pf|ws|ex|tx|wr)_[A-Za-z0-9]+\\b|\\b0x[0-9a-fA-F]{8,}\\b|\\bc[a-z0-9]{24}\\b|\\b[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}\\b",
+      message: "shows a raw id"
+    },
+    {
+      rule: "no-tool-names",
+      pattern: "\\bbrava_[a-z_]+\\b",
+      message: "names a tool"
+    },
+    {
+      rule: "no-timestamps",
+      pattern: "\\b\\d{4}-\\d{2}-\\d{2}(?:T[0-9:.]+Z?)?",
+      message: "shows a long timestamp"
+    }
+  ],
+  ignorePatterns: ["\\b\\d+-day\\b"]
+};
+
+// data/report-specs/pool.json
+var pool_default = {
+  schema: "report-spec.v1",
+  name: "pool",
+  maxLines: 2,
+  maxDecimals: 2,
+  header: {
+    pattern: "^Brava pool report \xB7 (?<date>\\d{1,2} [A-Z][a-z]{2})$",
+    dateFact: "week.end",
+    example: "Brava pool report \xB7 14 Dec",
+    fallback: "Brava pool report \xB7 {date}"
+  },
+  sections: [
+    {
+      name: "Thesis",
+      prefix: "Thesis:",
+      requiredFacts: [],
+      fallback: "Thesis: the written thesis is missing or did not pass the check; the tables below hold the figures."
+    }
+  ],
+  bannedWords: ["safe", "safest", "guaranteed", "risk-free", "recommend", "recommended"],
+  bannedPatterns: [
+    {
+      rule: "no-ids",
+      pattern: "\\b(?:tgt|tg|pf|ws|ex|tx|wr)_[A-Za-z0-9]+\\b|\\b0x[0-9a-fA-F]{8,}\\b|\\bc[a-z0-9]{24}\\b|\\b(?=[a-z0-9-]*(?:\\d|usdc|usdt|usds|dai|eurc|pyusd|gho|eth))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}\\b",
+      message: "shows a raw id"
+    },
+    {
+      rule: "no-tool-names",
+      pattern: "\\bbrava_[a-z_]+\\b",
+      message: "names a tool"
+    },
+    {
+      rule: "no-timestamps",
+      pattern: "\\b\\d{4}-\\d{2}-\\d{2}(?:T[0-9:.]+Z?)?",
+      message: "shows a long timestamp"
+    }
+  ],
+  ignorePatterns: ["\\b\\d+-day\\b"]
+};
+
+// data/report-specs/weekly.json
+var weekly_default = {
+  schema: "report-spec.v1",
+  name: "weekly",
+  maxLines: 6,
+  maxDecimals: 2,
+  header: {
+    pattern: "^Brava weekly report \xB7 (?<date>\\d{1,2} [A-Z][a-z]{2})$",
+    dateFact: "week.end",
+    example: "Brava weekly report \xB7 14 Dec",
+    fallback: "Brava weekly report \xB7 {date}"
+  },
+  sections: [
+    {
+      name: "Summary",
+      prefix: "Summary:",
+      requiredFacts: [],
+      fallback: "Summary: the written summary is missing or did not pass the check; the tables below hold the figures."
+    },
+    {
+      name: "Rationale",
+      prefix: "Rationale:",
+      requiredFacts: [],
+      fallback: "Rationale: the written rationale is missing or did not pass the check; the decision table holds the reason."
+    }
+  ],
+  bannedWords: ["safe", "safest", "guaranteed", "risk-free", "recommend", "recommended"],
+  bannedPatterns: [
+    {
+      rule: "no-ids",
+      pattern: "\\b(?:tgt|tg|pf|ws|ex|tx|wr)_[A-Za-z0-9]+\\b|\\b0x[0-9a-fA-F]{8,}\\b|\\bc[a-z0-9]{24}\\b|\\b(?=[a-z0-9-]*(?:\\d|usdc|usdt|usds|dai|eurc|pyusd|gho|eth))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}\\b",
+      message: "shows a raw id"
+    },
+    {
+      rule: "no-tool-names",
+      pattern: "\\bbrava_[a-z_]+\\b",
+      message: "names a tool"
+    },
+    {
+      rule: "no-timestamps",
+      pattern: "\\b\\d{4}-\\d{2}-\\d{2}(?:T[0-9:.]+Z?)?",
+      message: "shows a long timestamp"
+    }
+  ],
+  ignorePatterns: ["\\b\\d+-day\\b"]
+};
+
+// src/contracts/report-spec.ts
+var pattern = external_exports.string().min(1);
+var reportSection = external_exports.object({
+  name: external_exports.string().min(1),
+  prefix: external_exports.string().min(1),
+  requiredFacts: external_exports.array(external_exports.string().min(1)),
+  fallback: external_exports.string().min(1)
+}).strict();
+var reportSpecV1 = external_exports.object({
+  schema: external_exports.literal("report-spec.v1"),
+  name: external_exports.string().min(1),
+  maxLines: external_exports.number().int().positive().describe("At most this many non-blank lines."),
+  maxDecimals: external_exports.number().int().min(0),
+  header: external_exports.object({
+    pattern: pattern.describe(
+      "The first line must match; a named group `date` holds the date."
+    ),
+    dateFact: external_exports.string().min(1).describe("The fact whose date the header must show."),
+    example: external_exports.string().min(1),
+    fallback: external_exports.string().min(1).describe('`{date}` is replaced by the date fact, as "8 Dec".')
+  }).strict(),
+  sections: external_exports.array(reportSection).min(1),
+  bannedWords: external_exports.array(external_exports.string().min(1)),
+  bannedPatterns: external_exports.array(
+    external_exports.object({ rule: external_exports.string().min(1), pattern, message: external_exports.string().min(1) }).strict()
+  ),
+  ignorePatterns: external_exports.array(pattern).describe("Text that is not a number, removed before the number check.")
+}).strict();
+
+// src/use-cases/shared/report-specs.ts
+var REPORT_SPECS = {
+  digest: reportSpecV1.parse(digest_default),
+  weekly: reportSpecV1.parse(weekly_default),
+  pool: reportSpecV1.parse(pool_default)
+};
+function findReportSpec(name) {
+  return Object.hasOwn(REPORT_SPECS, name) ? REPORT_SPECS[name] : void 0;
+}
+function unknownSpecError(label, name) {
+  return makeError("INVALID_INPUT", {
+    message: `${label} has no spec called ${name}.`,
+    missing: ["--spec"],
+    next: `use --spec ${Object.keys(REPORT_SPECS).join(", ")}`
+  });
+}
+
+// src/use-cases/report-check.ts
+function runReportCheck(request, deps) {
+  const checked = checkInput("report check", reportCheckInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { draft, spec: specName2, facts } = checked.input;
+  const spec = findReportSpec(specName2);
+  if (!spec) {
+    return unknownSpecError("report check", specName2);
+  }
+  const draftFile = readFlagTextFile(deps.reader, draft, "--draft", {
+    label: "report check",
+    next: "save the draft in a file and pass --draft <file>"
+  });
+  if (!draftFile.ok) {
+    return draftFile.error;
+  }
+  const factsFile = readFlagContractFile(deps.reader, facts, "--facts", factsOutput, {
+    label: "report check",
+    contractName: "facts.output.v1",
+    next: "run brava-treasury facts --snapshot <file> --out <file> and pass it as --facts"
+  });
+  if (!factsFile.ok) {
+    return factsFile.error;
+  }
+  const result = checkReport(spec, draftFile.text, factsFile.value.facts);
+  return checkOutput("report check", reportCheckOutput, {
+    schema: "report-check.output.v1",
+    ok: true,
+    ...result
+  });
+}
+
+// src/core/report-render.ts
+var HEADER_NAME = "header";
+var OUTSIDE_NAME = "outside the sections";
+function reasonOf(analysis, belongs) {
+  const rules = analysis.findings.flatMap((f) => f.owner && belongs(f.owner) ? [f.rule] : []);
+  return [...new Set(rules)].join(", ");
+}
+function headerFallback(spec, expectedDate) {
+  const { fallback } = spec.header;
+  return expectedDate === void 0 ? (fallback.split("{date}")[0] ?? "").replace(/[\s\p{P}\p{S}]+$/u, "") : fallback.replace("{date}", expectedDate);
+}
+function renderParts(spec, analysis) {
+  const fallbacks = [];
+  const headerReason = reasonOf(analysis, (o) => o.type === "header");
+  if (headerReason) {
+    fallbacks.push({ section: HEADER_NAME, reason: headerReason });
+  }
+  const header = headerReason ? headerFallback(spec, analysis.expectedDate) : analysis.lines[analysis.headerLine - 1] ?? "";
+  const sections = spec.sections.map((section) => {
+    const reason = reasonOf(analysis, (o) => o.type === "section" && o.name === section.name);
+    const part = analysis.parts.find((p) => p.kind === "section" && p.name === section.name);
+    if (reason || !part) {
+      fallbacks.push({ section: section.name, reason });
+      return { name: section.name, lines: [section.fallback], replaced: true };
+    }
+    return {
+      name: section.name,
+      lines: part.lines.map((line) => analysis.lines[line - 1] ?? ""),
+      replaced: false
+    };
+  });
+  const outsideReason = reasonOf(analysis, (o) => o.type === "outside");
+  if (outsideReason) {
+    fallbacks.push({ section: OUTSIDE_NAME, reason: outsideReason });
+  }
+  const lengthReason = shortenToFit(spec, sections);
+  fallbacks.push(...lengthReason.map((name) => ({ section: name, reason: "length" })));
+  return { header, sections, fallbacks };
+}
+function renderReport(spec, analysis) {
+  const { header, sections, fallbacks } = renderParts(spec, analysis);
+  const text2 = [header, ...sections.flatMap((section) => section.lines)].join("\n");
+  return { text: `${text2}
+`, fallbacks };
+}
+function shortenToFit(spec, blocks) {
+  const shortened = [];
+  const total = () => 1 + blocks.reduce((sum, block) => sum + block.lines.length, 0);
+  for (const section of [...spec.sections].reverse()) {
+    if (total() <= spec.maxLines) {
+      break;
+    }
+    const block = blocks.find((b) => b.name === section.name);
+    if (block && !block.replaced && block.lines.length > 1) {
+      block.lines = [section.fallback];
+      block.replaced = true;
+      shortened.push(section.name);
+    }
+  }
+  return shortened;
+}
+
+// src/use-cases/report-render.ts
+function runReportRender(request, deps) {
+  const checked = checkInput("report render", reportRenderInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { draft, spec: specName2, facts, out } = checked.input;
+  const spec = findReportSpec(specName2);
+  if (!spec) {
+    return unknownSpecError("report render", specName2);
+  }
+  const draftFile = readFlagTextFile(deps.reader, draft, "--draft", {
+    label: "report render",
+    next: "save the draft in a file and pass --draft <file>"
+  });
+  if (!draftFile.ok) {
+    return draftFile.error;
+  }
+  const factsFile = readFlagContractFile(deps.reader, facts, "--facts", factsOutput, {
+    label: "report render",
+    contractName: "facts.output.v1",
+    next: "run brava-treasury facts --snapshot <file> --out <file> and pass it as --facts"
+  });
+  if (!factsFile.ok) {
+    return factsFile.error;
+  }
+  const analysis = analyzeDraft(spec, draftFile.text, factsFile.value.facts);
+  const { text: text2, fallbacks } = renderReport(spec, analysis);
+  const answer = checkOutput("report render", reportRenderOutput, {
+    schema: "report-render.output.v1",
+    ok: true,
+    text: text2,
+    fallbacks
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  return writeOut(deps.writer, out, text2, "report render") ?? answer;
+}
+
+// src/core/pdf-widths.ts
+var HELVETICA_ASCII = [
+  278,
+  278,
+  355,
+  556,
+  556,
+  889,
+  667,
+  191,
+  333,
+  333,
+  389,
+  584,
+  278,
+  333,
+  278,
+  278,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  278,
+  278,
+  584,
+  584,
+  584,
+  556,
+  1015,
+  667,
+  667,
+  722,
+  722,
+  667,
+  611,
+  778,
+  722,
+  278,
+  500,
+  667,
+  556,
+  833,
+  722,
+  778,
+  667,
+  778,
+  722,
+  667,
+  611,
+  722,
+  667,
+  944,
+  667,
+  667,
+  611,
+  278,
+  278,
+  278,
+  469,
+  556,
+  333,
+  556,
+  556,
+  500,
+  556,
+  556,
+  278,
+  556,
+  556,
+  222,
+  222,
+  500,
+  222,
+  833,
+  556,
+  556,
+  556,
+  556,
+  333,
+  500,
+  278,
+  556,
+  500,
+  722,
+  500,
+  500,
+  500,
+  334,
+  260,
+  334,
+  584
+];
+var HELVETICA_BOLD_ASCII = [
+  278,
+  333,
+  474,
+  556,
+  556,
+  889,
+  722,
+  238,
+  333,
+  333,
+  389,
+  584,
+  278,
+  333,
+  278,
+  278,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  556,
+  333,
+  333,
+  584,
+  584,
+  584,
+  611,
+  975,
+  722,
+  722,
+  722,
+  722,
+  667,
+  611,
+  778,
+  722,
+  278,
+  556,
+  722,
+  611,
+  833,
+  722,
+  778,
+  667,
+  778,
+  722,
+  667,
+  611,
+  722,
+  667,
+  944,
+  667,
+  667,
+  611,
+  333,
+  278,
+  333,
+  584,
+  556,
+  333,
+  556,
+  611,
+  556,
+  611,
+  556,
+  333,
+  611,
+  611,
+  278,
+  278,
+  556,
+  278,
+  889,
+  611,
+  611,
+  611,
+  611,
+  389,
+  556,
+  333,
+  611,
+  556,
+  778,
+  556,
+  556,
+  500,
+  389,
+  280,
+  389,
+  584
+];
+var OTHER = {
+  128: [556, 556],
+  // euro
+  130: [222, 278],
+  131: [556, 556],
+  132: [333, 500],
+  133: [1e3, 1e3],
+  // ellipsis
+  134: [556, 556],
+  135: [556, 556],
+  136: [333, 333],
+  137: [1e3, 1e3],
+  138: [667, 667],
+  139: [333, 333],
+  140: [1e3, 1e3],
+  142: [611, 611],
+  145: [222, 278],
+  146: [222, 278],
+  147: [333, 500],
+  148: [333, 500],
+  149: [350, 350],
+  // bullet
+  150: [556, 556],
+  // en dash
+  151: [1e3, 1e3],
+  // em dash
+  152: [333, 333],
+  153: [1e3, 1e3],
+  154: [500, 556],
+  155: [333, 333],
+  156: [944, 944],
+  158: [500, 500],
+  159: [667, 667],
+  160: [278, 278],
+  161: [333, 333],
+  162: [556, 556],
+  163: [556, 556],
+  164: [556, 556],
+  165: [556, 556],
+  166: [260, 280],
+  167: [556, 556],
+  168: [333, 333],
+  169: [737, 737],
+  170: [370, 370],
+  171: [556, 556],
+  172: [584, 584],
+  173: [333, 333],
+  174: [737, 737],
+  175: [333, 333],
+  176: [400, 400],
+  177: [584, 584],
+  178: [333, 333],
+  179: [333, 333],
+  180: [333, 333],
+  181: [556, 611],
+  182: [537, 556],
+  183: [278, 278],
+  // middle dot
+  184: [333, 333],
+  185: [333, 333],
+  186: [365, 365],
+  187: [556, 556],
+  188: [834, 834],
+  189: [834, 834],
+  190: [834, 834],
+  191: [611, 611],
+  198: [1e3, 1e3],
+  208: [722, 722],
+  215: [584, 584],
+  216: [778, 778],
+  222: [667, 667],
+  223: [611, 611],
+  230: [889, 889],
+  240: [556, 611],
+  247: [584, 584],
+  248: [611, 611],
+  254: [556, 611]
+};
+var ACCENT_BASE = "AAAAAA?CEEEEIIII?NOOOOO??UUUUY??aaaaaa?ceeeeiiii?nooooo??uuuuy?y";
+var FALLBACK_WIDTH = 556;
+function charWidth(code, bold) {
+  const table = bold ? HELVETICA_BOLD_ASCII : HELVETICA_ASCII;
+  if (code >= 32 && code <= 126) {
+    return table[code - 32] ?? FALLBACK_WIDTH;
+  }
+  const other = OTHER[code];
+  if (other) {
+    return other[bold ? 1 : 0];
+  }
+  const base = code >= 192 && code <= 255 ? ACCENT_BASE.charCodeAt(code - 192) : 0;
+  if (base >= 32 && base <= 126) {
+    return table[base - 32] ?? FALLBACK_WIDTH;
+  }
+  return FALLBACK_WIDTH;
+}
+
+// src/core/pdf.ts
+var PAGE_WIDTH = 595;
+var PAGE_HEIGHT = 842;
+var MARGIN = 50;
+var TEXT_WIDTH = PAGE_WIDTH - 2 * MARGIN;
+var PAGE_TOP = PAGE_HEIGHT - MARGIN;
+var BODY_BOTTOM = MARGIN + 22;
+var FOOTER_BASELINE = MARGIN;
+var BODY_BOTTOM_SPACE = PAGE_TOP - BODY_BOTTOM;
+var BODY_SIZE = 10;
+var BODY_LINE = 13;
+var TITLE_SIZE = 16;
+var TITLE_LINE = 20;
+var HEADING_SIZE = 12;
+var HEADING_LINE = 16;
+var FOOTER_SIZE = 8;
+var SECTION_GAP = 10;
+var BLOCK_GAP = 6;
+var COLUMN_GAP = 8;
+var BULLET_INDENT = 14;
+var CP1252_EXTRAS = [
+  [8364, 128],
+  [8218, 130],
+  [402, 131],
+  [8222, 132],
+  [8230, 133],
+  [8224, 134],
+  [8225, 135],
+  [710, 136],
+  [8240, 137],
+  [352, 138],
+  [8249, 139],
+  [338, 140],
+  [381, 142],
+  [8216, 145],
+  [8217, 146],
+  [8220, 147],
+  [8221, 148],
+  [8226, 149],
+  [8211, 150],
+  [8212, 151],
+  [732, 152],
+  [8482, 153],
+  [353, 154],
+  [8250, 155],
+  [339, 156],
+  [382, 158],
+  [376, 159]
+];
+var WIN_ANSI_BY_CODE_POINT = new Map(CP1252_EXTRAS);
+var MINUS_SIGN = 8722;
+function toWinAnsi(text2) {
+  let out = "";
+  for (const char of text2) {
+    const cp = char.codePointAt(0) ?? 0;
+    if (cp < 32 || cp === 127) {
+      out += " ";
+    } else if (cp < 127) {
+      out += char;
+    } else if (cp === MINUS_SIGN) {
+      out += "-";
+    } else if (cp >= 160 && cp <= 255) {
+      out += char;
+    } else {
+      const byte = WIN_ANSI_BY_CODE_POINT.get(cp);
+      out += byte === void 0 ? "?" : String.fromCharCode(byte);
+    }
+  }
+  return out;
+}
+function escapePdfText(text2) {
+  let out = "";
+  for (const char of text2) {
+    const code = char.charCodeAt(0);
+    if (char === "\\" || char === "(" || char === ")") {
+      out += `\\${char}`;
+    } else if (code < 32 || code > 126) {
+      out += `\\${code.toString(8).padStart(3, "0")}`;
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+function textWidth(text2, bold, size) {
+  let units = 0;
+  for (let i = 0; i < text2.length; i++) {
+    units += charWidth(text2.charCodeAt(i), bold);
+  }
+  return units * size / 1e3;
+}
+function breakLongWord(word, bold, size, maxWidth) {
+  const pieces = [];
+  let piece = "";
+  for (const char of word) {
+    if (piece !== "" && textWidth(piece + char, bold, size) > maxWidth) {
+      pieces.push(piece);
+      piece = "";
+    }
+    piece += char;
+  }
+  if (piece !== "") {
+    pieces.push(piece);
+  }
+  return pieces;
+}
+function wrapText(text2, bold, size, maxWidth) {
+  const lines = [];
+  let line = "";
+  for (const word of text2.split(" ").filter((w) => w !== "")) {
+    for (const piece of breakLongWord(word, bold, size, maxWidth)) {
+      const candidate = line === "" ? piece : `${line} ${piece}`;
+      if (line === "" || textWidth(candidate, bold, size) <= maxWidth) {
+        line = candidate;
+      } else {
+        lines.push(line);
+        line = piece;
+      }
+    }
+  }
+  if (line !== "" || lines.length === 0) {
+    lines.push(line);
+  }
+  return lines;
+}
+function startPage(cursor) {
+  cursor.pages.push([]);
+  cursor.y = PAGE_TOP;
+}
+function ensureRoom(cursor, height) {
+  if (cursor.y < PAGE_TOP && cursor.y - height < BODY_BOTTOM) {
+    startPage(cursor);
+  }
+}
+function addGap(cursor, gap) {
+  if (cursor.y < PAGE_TOP) {
+    cursor.y -= gap;
+  }
+}
+function putLine(cursor, pieces, lineHeight) {
+  ensureRoom(cursor, lineHeight);
+  const page = cursor.pages[cursor.pages.length - 1];
+  if (!page) {
+    return;
+  }
+  for (const piece of pieces) {
+    if (piece.text === "") {
+      continue;
+    }
+    page.push({ ...piece, y: cursor.y - piece.size });
+  }
+  cursor.y -= lineHeight;
+}
+function putWrapped(cursor, text2, style) {
+  const x = style.x ?? MARGIN;
+  const width = style.width ?? TEXT_WIDTH;
+  for (const line of wrapText(toWinAnsi(text2), style.bold, style.size, width)) {
+    putLine(cursor, [{ x, text: line, bold: style.bold, size: style.size }], style.line);
+  }
+}
+function longestWordWidth(text2, bold) {
+  return Math.max(0, ...text2.split(" ").map((w) => textWidth(w, bold, BODY_SIZE)));
+}
+function capFloors(floors, width) {
+  const sorted = [...floors].sort((a, b) => a - b);
+  let rest = width;
+  let left = sorted.length;
+  for (const floor of sorted) {
+    const fair = rest / left;
+    if (floor > fair) {
+      return floors.map((f) => Math.min(f, fair));
+    }
+    rest -= floor;
+    left -= 1;
+  }
+  return floors;
+}
+function columnWidths(grid, columnCount) {
+  const wanted = [];
+  const floors = [];
+  for (let c = 0; c < columnCount; c++) {
+    let want = 0;
+    let floor = 0;
+    for (const row of grid) {
+      const cell2 = row[c];
+      if (!cell2) {
+        continue;
+      }
+      want = Math.max(want, textWidth(cell2.text, cell2.bold, BODY_SIZE));
+      floor = Math.max(floor, longestWordWidth(cell2.text, cell2.bold));
+    }
+    wanted.push(want + COLUMN_GAP);
+    floors.push(Math.min(floor + COLUMN_GAP, want + COLUMN_GAP));
+  }
+  const totalWanted = wanted.reduce((a, b) => a + b, 0);
+  if (totalWanted <= TEXT_WIDTH) {
+    return wanted;
+  }
+  const totalFloor = floors.reduce((a, b) => a + b, 0);
+  if (totalFloor >= TEXT_WIDTH) {
+    return capFloors(floors, TEXT_WIDTH);
+  }
+  const spare = TEXT_WIDTH - totalFloor;
+  const extraWanted = totalWanted - totalFloor;
+  return floors.map((f, c) => f + ((wanted[c] ?? 0) - f) * spare / extraWanted);
+}
+function needsNewPage(cursor, height) {
+  return cursor.y < PAGE_TOP && cursor.y - height < BODY_BOTTOM;
+}
+function rowLines(cells, widths) {
+  const wrapped = cells.map(
+    (cell2, c) => wrapText(cell2.text, cell2.bold, BODY_SIZE, Math.max(1, (widths[c] ?? 0) - COLUMN_GAP))
+  );
+  const lineCount = Math.max(...wrapped.map((lines2) => lines2.length));
+  const lines = [];
+  for (let i = 0; i < lineCount; i++) {
+    let x = MARGIN;
+    const pieces = [];
+    cells.forEach((cell2, c) => {
+      pieces.push({ x, text: wrapped[c]?.[i] ?? "", bold: cell2.bold, size: BODY_SIZE });
+      x += widths[c] ?? 0;
+    });
+    lines.push(pieces);
+  }
+  return lines;
+}
+function putRow(cursor, lines, header = []) {
+  const headerHeight = header.length * BODY_LINE;
+  const newPage = () => {
+    startPage(cursor);
+    for (const line of header) {
+      putLine(cursor, line, BODY_LINE);
+    }
+  };
+  const rowHeight = lines.length * BODY_LINE;
+  if (rowHeight + headerHeight <= BODY_BOTTOM_SPACE && needsNewPage(cursor, rowHeight)) {
+    newPage();
+  }
+  for (const line of lines) {
+    if (needsNewPage(cursor, BODY_LINE)) {
+      newPage();
+    }
+    putLine(cursor, line, BODY_LINE);
+  }
+}
+function putTable(cursor, columns, rows) {
+  if (columns.length === 0) {
+    return;
+  }
+  const grid = [
+    columns.map((text2) => ({ text: toWinAnsi(text2), bold: true })),
+    ...rows.map((row) => columns.map((_, c) => ({ text: toWinAnsi(row[c] ?? ""), bold: false })))
+  ];
+  const widths = columnWidths(grid, columns.length);
+  const [headerCells, ...bodyRows] = grid;
+  const header = rowLines(headerCells ?? [], widths);
+  const body = bodyRows.map((row) => rowLines(row, widths));
+  const headerHeight = header.length * BODY_LINE;
+  const firstHeight = (body[0]?.length ?? 0) * BODY_LINE;
+  const keptWhole = headerHeight + firstHeight <= BODY_BOTTOM_SPACE;
+  ensureRoom(cursor, headerHeight + (keptWhole ? firstHeight : BODY_LINE));
+  for (const line of header) {
+    putLine(cursor, line, BODY_LINE);
+  }
+  for (const lines of body) {
+    putRow(cursor, lines, header);
+  }
+}
+function putKeyValues(cursor, rows) {
+  if (rows.length === 0) {
+    return;
+  }
+  const grid = rows.map((row) => [
+    { text: toWinAnsi(row.key), bold: true },
+    { text: toWinAnsi(row.value), bold: false }
+  ]);
+  const keyWidth = Math.min(
+    Math.max(...grid.map((row) => textWidth(row[0]?.text ?? "", true, BODY_SIZE))) + COLUMN_GAP,
+    TEXT_WIDTH / 3
+  );
+  const widths = [keyWidth, TEXT_WIDTH - keyWidth];
+  for (const row of grid) {
+    putRow(cursor, rowLines(row, widths));
+  }
+}
+function putBullets(cursor, items) {
+  const bullet = toWinAnsi("\u2022");
+  for (const item of items) {
+    const lines = wrapText(toWinAnsi(item), false, BODY_SIZE, TEXT_WIDTH - BULLET_INDENT);
+    lines.forEach((line, i) => {
+      const pieces = [
+        { x: MARGIN + BULLET_INDENT, text: line, bold: false, size: BODY_SIZE }
+      ];
+      if (i === 0) {
+        pieces.push({ x: MARGIN, text: bullet, bold: false, size: BODY_SIZE });
+      }
+      putLine(cursor, pieces, BODY_LINE);
+    });
+  }
+}
+function putBlock(cursor, block) {
+  switch (block.kind) {
+    case "paragraph":
+      putWrapped(cursor, block.text, { bold: false, size: BODY_SIZE, line: BODY_LINE });
+      return;
+    case "keyValues":
+      putKeyValues(cursor, block.rows);
+      return;
+    case "bullets":
+      putBullets(cursor, block.items);
+      return;
+    case "table":
+      putTable(cursor, block.columns, block.rows);
+      return;
+  }
+}
+function layoutPages(doc) {
+  const cursor = { pages: [[]], y: PAGE_TOP };
+  putWrapped(cursor, doc.title, { bold: true, size: TITLE_SIZE, line: TITLE_LINE });
+  if (doc.subtitle !== "") {
+    putWrapped(cursor, doc.subtitle, { bold: false, size: BODY_SIZE, line: BODY_LINE });
+  }
+  for (const section of doc.sections) {
+    ensureRoom(cursor, SECTION_GAP + HEADING_LINE + 2 * BODY_LINE);
+    addGap(cursor, SECTION_GAP);
+    putWrapped(cursor, section.heading, { bold: true, size: HEADING_SIZE, line: HEADING_LINE });
+    for (const block of section.blocks) {
+      putBlock(cursor, block);
+      addGap(cursor, BLOCK_GAP);
+    }
+  }
+  return cursor.pages;
+}
+function footerText(title, page) {
+  const fits = (text2) => textWidth(text2, false, FOOTER_SIZE) <= TEXT_WIDTH;
+  const full = toWinAnsi(`${title}${page}`);
+  if (fits(full)) {
+    return full;
+  }
+  const chars = [...title];
+  for (let keep = chars.length - 1; keep > 0; keep--) {
+    const text2 = toWinAnsi(`${chars.slice(0, keep).join("").trimEnd()}...${page}`);
+    if (fits(text2)) {
+      return text2;
+    }
+  }
+  return toWinAnsi(`...${page}`);
+}
+function addFooters(pages, title) {
+  pages.forEach((page, i) => {
+    const text2 = footerText(title, ` \xB7 page ${i + 1} of ${pages.length}`);
+    page.push({ x: MARGIN, y: FOOTER_BASELINE, text: text2, bold: false, size: FOOTER_SIZE });
+  });
+}
+function num(value) {
+  return String(Math.round(value * 100) / 100);
+}
+function contentStream(page) {
+  return page.map(
+    (item) => `BT /${item.bold ? "F2" : "F1"} ${item.size} Tf ${num(item.x)} ${num(item.y)} Td (${escapePdfText(item.text)}) Tj ET
+`
+  ).join("");
+}
+function creationDate(createdAt) {
+  const ms = Date.parse(createdAt);
+  const iso = new Date(Number.isNaN(ms) ? 0 : ms).toISOString();
+  return `D:${iso.slice(0, 19).replace(/[-:T]/g, "")}Z`;
+}
+function utf16Hex(text2) {
+  let hex = "FEFF";
+  for (let i = 0; i < text2.length; i++) {
+    hex += text2.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
+  }
+  return `<${hex}>`;
+}
+var FONT_REGULAR_OBJECT = 3;
+var FONT_BOLD_OBJECT = 4;
+var INFO_OBJECT = 5;
+var FIRST_PAGE_OBJECT = 6;
+function objectBodies(doc, pages) {
+  const pageObject = (i) => FIRST_PAGE_OBJECT + 2 * i;
+  const kids = pages.map((_, i) => `${pageObject(i)} 0 R`).join(" ");
+  const bodies = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    `<< /Title ${utf16Hex(doc.title)} /CreationDate (${creationDate(doc.createdAt)}) /Producer (brava-treasury) >>`
+  ];
+  pages.forEach((page, i) => {
+    const stream = contentStream(page);
+    bodies.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 ${FONT_REGULAR_OBJECT} 0 R /F2 ${FONT_BOLD_OBJECT} 0 R >> >> /Contents ${pageObject(i) + 1} 0 R >>`,
+      `<< /Length ${stream.length} >>
+stream
+${stream}endstream`
+    );
+  });
+  return bodies;
+}
+function assembleFile(bodies) {
+  let file = "%PDF-1.4\n";
+  const offsets = [];
+  bodies.forEach((body, i) => {
+    offsets.push(file.length);
+    file += `${i + 1} 0 obj
+${body}
+endobj
+`;
+  });
+  const xrefOffset = file.length;
+  const size = bodies.length + 1;
+  file += `xref
+0 ${size}
+0000000000 65535 f 
+`;
+  for (const offset of offsets) {
+    file += `${String(offset).padStart(10, "0")} 00000 n 
+`;
+  }
+  file += `trailer
+<< /Size ${size} /Root 1 0 R /Info ${INFO_OBJECT} 0 R >>
+`;
+  file += `startxref
+${xrefOffset}
+%%EOF
+`;
+  return file;
+}
+function renderPdf(doc) {
+  const pages = layoutPages(doc);
+  addFooters(pages, doc.title);
+  return { pdf: assembleFile(objectBodies(doc, pages)), pages: pages.length };
+}
+
+// src/core/pool-history.ts
+var DAY = /^\d{4}-\d{2}-\d{2}$/;
+function isCalendarDay(day) {
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === day;
+}
+var isObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function marketRows(answer) {
+  const data = isObject4(answer) ? answer.data : void 0;
+  const pools = isObject4(data) ? data.pools : void 0;
+  return Array.isArray(pools) ? pools : void 0;
+}
+function historyOf(row) {
+  const saved = isObject4(row.history) ? row.history : {};
+  const metric = isObject4(saved.apyDailyPct) ? saved.apyDailyPct : {};
+  const points = Array.isArray(metric.points) ? metric.points : [];
+  const byDay = /* @__PURE__ */ new Map();
+  const repeated = /* @__PURE__ */ new Set();
+  for (const point of points) {
+    if (!isObject4(point) || typeof point.t !== "string" || !DAY.test(point.t) || !isCalendarDay(point.t)) {
+      continue;
+    }
+    if (byDay.has(point.t)) {
+      repeated.add(point.t);
+    }
+    byDay.set(point.t, pointValue(point));
+  }
+  const history = [...byDay].flatMap(
+    ([day, pct]) => pct === void 0 || repeated.has(day) ? [] : [{ day, pct: round(pct, 4) }]
+  ).sort((a, b) => a.day < b.day ? -1 : 1);
+  return { history, omittedPoints: points.length - history.length };
+}
+var text = (value) => typeof value === "string" && value.trim() !== "" ? value : void 0;
+function poolMarket(answer, pool) {
+  const row = keptMarketRow(answer, pool);
+  if (row === void 0) {
+    return void 0;
+  }
+  const description = text(row.shortDesc);
+  const sourceOfYield = text(row.sourceOfYield);
+  const { history, omittedPoints } = historyOf(row);
+  return {
+    history,
+    omittedPoints,
+    ...description !== void 0 ? { description } : {},
+    ...sourceOfYield !== void 0 ? { sourceOfYield } : {}
+  };
+}
+
+// src/core/report-format.ts
+var NOT_RETURNED = "not returned";
+var MONTHS2 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function utcDay3(time) {
+  const ms = Date.parse(time);
+  return Number.isNaN(ms) ? void 0 : new Date(ms).toISOString().slice(0, 10);
+}
+function formatDate(day) {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
+  const month = parts ? MONTHS2[Number(parts[2]) - 1] : void 0;
+  return parts && month ? `${Number(parts[3])} ${month} ${parts[1]}` : day;
+}
+function grouped(digits) {
+  const [whole = "", fraction] = digits.split(".");
+  const withCommas = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return fraction === void 0 ? withCommas : `${withCommas}.${fraction}`;
+}
+function formatUsd(value) {
+  const sign = value < 0 ? "-" : "";
+  return `${sign}$${grouped(Math.abs(round(value, 2)).toFixed(2))}`;
+}
+function formatPct(value) {
+  return `${round(value, 2).toFixed(2)}%`;
+}
+function formatPoints(value) {
+  return `${round(value, 2).toFixed(2)} points`;
+}
+function formatNumber(value) {
+  const sign = value < 0 ? "-" : "";
+  return `${sign}${grouped(String(Math.abs(value)))}`;
+}
+function formatVerdict(outcome) {
+  return outcome === "INSUFFICIENT_DATA" ? "Not enough data" : outcome;
+}
+var capitalized = (text2) => text2.charAt(0).toUpperCase() + text2.slice(1);
+function codeWords(code) {
+  return capitalized(code.toLowerCase().replace(/[_-]+/g, " ").trim());
+}
+function fieldWords(name) {
+  return capitalized(
+    name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase().trim()
+  );
+}
+var ISO_DATE_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g;
+function datesInWords(text2) {
+  return text2.replace(ISO_DATE_TIME, (time) => formatDate(utcDay3(time) ?? time));
+}
+var fact2 = (id, label, value, source, unit) => ({ id, label, value, ...unit !== void 0 ? { unit } : {}, source });
+function poolName(snapshot, pool) {
+  return snapshot.pools.find((p) => p.pool === pool)?.name ?? pool;
+}
+function factValueText(item) {
+  const { value } = item;
+  if (typeof value === "string") {
+    if (item.id === "decision.outcome") {
+      return formatVerdict(value);
+    }
+    if (item.id === "decision.reason") {
+      return codeWords(value);
+    }
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDate(value) : value;
+  }
+  switch (item.unit) {
+    case "USD":
+      return formatUsd(value);
+    case "%":
+      return formatPct(value);
+    case "pp":
+      return formatPoints(value);
+    default:
+      return formatNumber(value);
+  }
+}
+function factText(facts, id) {
+  const found = facts.find((item) => item.id === id);
+  return found ? factValueText(found) : NOT_RETURNED;
+}
+var RULE_WORDS = {
+  "weights.total": "Total of the split",
+  "pool.known": "Pool in the data",
+  "universe.status": "Pool status",
+  "universe.asset": "Asset allowed",
+  "universe.chain": "Chain allowed",
+  "universe.protocol": "Protocol not banned",
+  "universe.curator": "Curator not banned",
+  "universe.minPoolTvlUsd": "Pool size",
+  "universe.minWithdrawableUsd": "Withdrawable now",
+  "universe.minApyPct": "Lowest yield",
+  "cap.pool": "Share in one pool",
+  "cap.protocol": "Share in one protocol",
+  "cap.chain": "Share on one chain",
+  "cap.asset": "Share in one asset",
+  "risk.grade": "Risk grade",
+  "risk.highShare": "Share in High-graded pools",
+  "risk.lowShare": "Share in Low-graded pools"
+};
+var POOL_RULES = /* @__PURE__ */ new Set([
+  "pool.known",
+  "universe.status",
+  "universe.asset",
+  "universe.chain",
+  "universe.protocol",
+  "universe.curator",
+  "universe.minPoolTvlUsd",
+  "universe.minWithdrawableUsd",
+  "universe.minApyPct",
+  "cap.pool",
+  "risk.grade"
+]);
+function ruleText(snapshot, rule) {
+  const at2 = rule.indexOf(":");
+  const kind = at2 === -1 ? rule : rule.slice(0, at2);
+  const subject = at2 === -1 ? void 0 : rule.slice(at2 + 1);
+  const words = RULE_WORDS[kind] ?? rule;
+  if (subject === void 0) {
+    return words;
+  }
+  return `${words}: ${POOL_RULES.has(kind) ? poolName(snapshot, subject) : subject}`;
+}
+function fixedAtLeastTwo(value, decimals) {
+  return round(value, decimals).toFixed(decimals).replace(/(\.\d\d\d*?)0+$/, "$1");
+}
+function ruleValue(rule, value, absent, decimals = 2) {
+  if (value === null) {
+    return absent;
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (rule.startsWith("cap.") || rule === "weights.total" || rule === "risk.highShare" || rule === "risk.lowShare" || rule.startsWith("universe.minApyPct")) {
+    return `${fixedAtLeastTwo(value, decimals)}%`;
+  }
+  if (rule.startsWith("universe.minPoolTvlUsd") || rule.startsWith("universe.minWithdrawableUsd")) {
+    const sign = value < 0 ? "-" : "";
+    return `${sign}$${grouped(fixedAtLeastTwo(Math.abs(value), decimals))}`;
+  }
+  return formatNumber(value);
+}
+function ruleValues(rule) {
+  let decimals = 2;
+  const cells = () => [
+    ruleValue(rule.rule, rule.actual, NOT_RETURNED, decimals),
+    ruleValue(rule.rule, rule.limit, "not set", decimals)
+  ];
+  let shown2 = cells();
+  while (rule.result === "fail" && shown2[0] === shown2[1] && decimals < 12) {
+    decimals += 1;
+    shown2 = cells();
+  }
+  return shown2;
+}
+function rulesTable(snapshot, rules) {
+  return {
+    kind: "table",
+    columns: ["Rule", "Value", "Limit", "Result"],
+    rows: rules.map((rule) => [
+      ruleText(snapshot, rule.rule),
+      ...ruleValues(rule),
+      capitalized(rule.result)
+    ])
+  };
+}
+var passCount = (rules) => rules.filter((rule) => rule.result === "pass").length;
+var NOT_CHECKED_WHY = {
+  "mandate-format": "the policy file cannot be read as a policy by this version of the tool.",
+  "total-partial": "Brava returned only part of the total balance, so the shares cannot be checked.",
+  grades: "the risk grades of this review are missing or do not match the policy.",
+  unreadable: "the saved policy or snapshot could not be read."
+};
+var notChecked = (problem) => `The policy could not be checked: ${NOT_CHECKED_WHY[problem]}`;
+var NO_DRAFT = "no draft";
+function draftParts(spec, draft, facts) {
+  if (draft === void 0) {
+    return {
+      sections: spec.sections.map((section) => ({
+        name: section.name,
+        lines: [section.fallback],
+        replaced: true
+      })),
+      fallbacks: spec.sections.map((section) => ({ section: section.name, reason: NO_DRAFT }))
+    };
+  }
+  const { sections, fallbacks } = renderParts(spec, analyzeDraft(spec, draft, facts));
+  return { sections, fallbacks };
+}
+
+// src/core/pool-report.ts
+var TITLE = "Brava pool report";
+var NO_GRADE = "The review has no risk grade for this pool.";
+var NO_HISTORY = "Brava returned no yield history for this pool.";
+var SNAPSHOT_SOURCE = /^(?:snapshot|markets)\./;
+var snapshotPool = (input) => input.snapshot.pools.find((row) => row.pool === input.pool.pool);
+var isPartial = (input) => {
+  const { strategy } = input.snapshot.portfolio;
+  return strategy === void 0 ? input.snapshot.notes.some((note) => note.code === "TOTAL_PARTIAL") : strategy.partial === true;
+};
+var PARTIAL_SHARE = "not returned (the strategy's holdings are incomplete)";
+var PARTIAL_MISSING = "The share of the strategy now: the holdings this share is measured on are incomplete (see the snapshot's notes), so the share is not known.";
+function historySummary(history) {
+  const values = history.map((row) => row.pct);
+  return {
+    days: history.length,
+    firstDay: history[0]?.day ?? "",
+    lastDay: history[history.length - 1]?.day ?? "",
+    lowPct: Math.min(...values),
+    highPct: Math.max(...values),
+    averagePct: round(values.reduce((sum, value) => sum + value, 0) / values.length, 4)
+  };
+}
+function poolIdFact(input) {
+  const source = snapshotPool(input) !== void 0 ? "snapshot.pools" : input.pool.inPlay === "proposed-new" ? "decision.weights" : reviewedHoldings(input.snapshot).source;
+  return fact2("pool.id", "Pool id", input.pool.pool, source);
+}
+function poolFacts(row) {
+  if (row === void 0) {
+    return [];
+  }
+  const facts = [];
+  if (row.name !== void 0) {
+    facts.push(fact2("pool.name", "Pool name", row.name, "snapshot.pools"));
+  }
+  facts.push(
+    fact2("pool.protocol", "Protocol", row.protocol, "snapshot.pools"),
+    fact2("pool.chain", "Chain", row.chain, "snapshot.pools"),
+    fact2("pool.asset", "Asset", row.asset, "snapshot.pools")
+  );
+  if (row.tvlUsd !== void 0) {
+    facts.push(fact2("pool.tvlUsd", "Pool size (TVL)", row.tvlUsd, "snapshot.pools", "USD"));
+  }
+  if (row.apyPct !== void 0) {
+    facts.push(fact2("pool.apyPct", "30-day yield", row.apyPct, "snapshot.pools", "%"));
+  }
+  if (row.apy7dPct !== void 0) {
+    facts.push(fact2("pool.apy7dPct", "7-day yield", row.apy7dPct, "snapshot.pools", "%"));
+  }
+  return facts;
+}
+function historyFacts(market) {
+  if (market === void 0 || market.history.length === 0) {
+    return [];
+  }
+  const source = "markets.history.apyDailyPct";
+  const summary = historySummary(market.history);
+  return [
+    fact2("history.days", "Days of yield history", summary.days, source),
+    fact2("history.firstDay", "First day of the history", summary.firstDay, source),
+    fact2("history.lastDay", "Last day of the history", summary.lastDay, source),
+    fact2("history.lowPct", "Lowest daily yield", summary.lowPct, source, "%"),
+    fact2("history.highPct", "Highest daily yield", summary.highPct, source, "%"),
+    fact2("history.averagePct", "Average daily yield", summary.averagePct, source, "%")
+  ];
+}
+function poolReportFacts(input, rules) {
+  const { decision, pool, policy } = input;
+  const facts = [
+    fact2("week.end", "Date of the report", utcDay3(input.now) ?? "", "--now"),
+    fact2("decision.outcome", "Decision of the review", decision.outcome, "decision.outcome"),
+    poolIdFact(input),
+    ...poolFacts(snapshotPool(input))
+  ];
+  const holdings = reviewedHoldings(input.snapshot).source;
+  facts.push(
+    ...isPartial(input) ? [] : [fact2("share.now.pct", "Share of the strategy now", pool.nowPct, holdings, "%")],
+    fact2("share.now.usd", "Dollars in the pool now", pool.nowUsd, holdings, "USD")
+  );
+  if (pool.afterPct !== null) {
+    facts.push(
+      fact2(
+        "share.after.pct",
+        "Proposed share of the strategy",
+        pool.afterPct,
+        "decision.weights",
+        "%"
+      )
+    );
+  }
+  facts.push(...historyFacts(input.market));
+  if (input.grade !== void 0) {
+    facts.push(fact2("pool.grade", "Risk grade", capitalized(input.grade.grade), "grades.pools"));
+  }
+  if (rules.holdings !== void 0) {
+    const failCount = rules.holdings.filter((rule) => rule.result === "fail").length;
+    facts.push(
+      fact2("compliance.failCount", "Rules about this pool the holdings fail", failCount, "comply")
+    );
+  }
+  if (policy.version !== void 0) {
+    facts.push(fact2("policy.version", "Policy version", policy.version, "mandate.version"));
+  }
+  return facts;
+}
+function isAboutPool(rule, pool, row) {
+  const at2 = rule.indexOf(":");
+  if (at2 === -1) {
+    return false;
+  }
+  const kind = rule.slice(0, at2);
+  const subject = rule.slice(at2 + 1);
+  if (POOL_RULES.has(kind)) {
+    return subject === pool;
+  }
+  if (row === void 0) {
+    return false;
+  }
+  switch (kind) {
+    case "cap.protocol":
+      return groupOf("protocol", subject) === groupOf("protocol", row.protocol);
+    case "cap.chain":
+      return groupOf("chain", subject) === groupOf("chain", row.chain);
+    case "cap.asset":
+      return groupOf("asset", subject) === groupOf("asset", row.asset);
+    default:
+      return false;
+  }
+}
+function poolRules(input) {
+  const { fit } = input;
+  if (!fit.checked) {
+    return { holdings: void 0, proposal: void 0 };
+  }
+  const row = snapshotPool(input);
+  const about = (rules) => rules.filter((rule) => isAboutPool(rule.rule, input.pool.pool, row));
+  return {
+    holdings: about(fit.holdings),
+    proposal: fit.proposal === void 0 ? void 0 : about(fit.proposal)
+  };
+}
+function summarySection(input, thesis) {
+  return {
+    heading: "Summary",
+    blocks: [
+      {
+        kind: "keyValues",
+        rows: [
+          { key: "In play because", value: IN_PLAY_WORDS[input.pool.inPlay] },
+          { key: "Verdict of the review", value: formatVerdict(input.decision.outcome) }
+        ]
+      },
+      ...thesis.flatMap(
+        (section) => section.lines.map((text2) => ({ kind: "paragraph", text: text2 }))
+      )
+    ]
+  };
+}
+function curatorText(curator) {
+  if (curator === void 0) {
+    return NOT_RETURNED;
+  }
+  return curator ?? "none";
+}
+function poolSection(input, facts) {
+  const row = snapshotPool(input);
+  const rows = [
+    { key: "Name", value: factText(facts, "pool.name") },
+    { key: "Pool id", value: input.pool.pool },
+    { key: "Protocol", value: factText(facts, "pool.protocol") },
+    { key: "Chain", value: factText(facts, "pool.chain") },
+    { key: "Asset", value: factText(facts, "pool.asset") },
+    { key: "Curator", value: row === void 0 ? NOT_RETURNED : curatorText(row.curator) },
+    { key: "Status", value: row?.status ?? NOT_RETURNED },
+    { key: "Pool size (TVL)", value: factText(facts, "pool.tvlUsd") },
+    { key: "30-day yield", value: factText(facts, "pool.apyPct") },
+    { key: "7-day yield", value: factText(facts, "pool.apy7dPct") }
+  ];
+  const { market } = input;
+  if (market?.description !== void 0) {
+    rows.push({ key: "Brava's description", value: market.description });
+  }
+  if (market?.sourceOfYield !== void 0) {
+    rows.push({ key: "Source of yield", value: codeWords(market.sourceOfYield) });
+  }
+  return { heading: "The pool", blocks: [{ kind: "keyValues", rows }] };
+}
+function shareSection(input) {
+  const { pool, snapshot } = input;
+  const strategy = snapshot.portfolio.strategy;
+  const whose = strategy === void 0 ? "Shares of the whole workspace: the snapshot names no strategy." : `Shares of the strategy ${strategy.name}.`;
+  return {
+    heading: "Share of the strategy",
+    blocks: [
+      { kind: "paragraph", text: whose },
+      {
+        kind: "keyValues",
+        rows: [
+          { key: "Share now", value: isPartial(input) ? PARTIAL_SHARE : formatPct(pool.nowPct) },
+          { key: "Dollars now", value: formatUsd(pool.nowUsd) },
+          {
+            key: "Share after the decision",
+            value: pool.afterPct === null ? "no change proposed" : formatPct(pool.afterPct)
+          }
+        ]
+      }
+    ]
+  };
+}
+function historySection(input, facts) {
+  const history = input.market?.history ?? [];
+  if (history.length === 0) {
+    return { heading: "Yield history", blocks: [{ kind: "paragraph", text: NO_HISTORY }] };
+  }
+  return {
+    heading: "Yield history",
+    blocks: [
+      {
+        kind: "keyValues",
+        rows: [
+          { key: "Days", value: factText(facts, "history.days") },
+          { key: "First day", value: factText(facts, "history.firstDay") },
+          { key: "Last day", value: factText(facts, "history.lastDay") },
+          { key: "Lowest", value: factText(facts, "history.lowPct") },
+          { key: "Highest", value: factText(facts, "history.highPct") },
+          { key: "Average", value: factText(facts, "history.averagePct") }
+        ]
+      },
+      {
+        kind: "table",
+        columns: ["Day", "Yield"],
+        rows: history.map((row) => [formatDate(row.day), formatPct(row.pct)])
+      }
+    ]
+  };
+}
+function riskValue(ruleId2, value) {
+  if (value === null) {
+    return "not known";
+  }
+  switch (riskRule(ruleId2)?.unit) {
+    case "usd":
+      return formatUsd(value);
+    case "pct":
+      return formatPct(value);
+    default:
+      return formatNumber(round(value, 2));
+  }
+}
+function riskLimit(ruleId2, limit) {
+  const word = riskRule(ruleId2)?.direction === "atLeast" ? "from" : "up to";
+  return `${word} ${riskValue(ruleId2, limit)}`;
+}
+var riskLabel = (ruleId2) => riskRule(ruleId2)?.label ?? ruleId2;
+function gradeSection(input) {
+  const { grade } = input;
+  if (grade === void 0) {
+    return { heading: "Risk grade", blocks: [{ kind: "paragraph", text: NO_GRADE }] };
+  }
+  const blocks = [
+    {
+      kind: "keyValues",
+      rows: [
+        { key: "Grade", value: capitalized(grade.grade) },
+        {
+          key: "Decided by",
+          value: grade.decidedBy.length === 0 ? "none" : grade.decidedBy.map(riskLabel).join(", ")
+        }
+      ]
+    }
+  ];
+  if (grade.rules.length > 0) {
+    blocks.push({
+      kind: "table",
+      columns: ["Rule", "Value", "Low", "Medium", "Result"],
+      rows: grade.rules.map((rule) => [
+        riskLabel(rule.rule),
+        riskValue(rule.rule, rule.value),
+        riskLimit(rule.rule, rule.low),
+        riskLimit(rule.rule, rule.medium),
+        capitalized(rule.result)
+      ])
+    });
+  }
+  return { heading: "Risk grade", blocks };
+}
+function rulesBlocks(snapshot, what, rules) {
+  if (rules.length === 0) {
+    return [{ kind: "paragraph", text: `${what}: no rule of the policy is about this pool.` }];
+  }
+  return [
+    {
+      kind: "paragraph",
+      text: `${what}, the rules about this pool: ${passCount(rules)} of ${rules.length} pass.`
+    },
+    rulesTable(snapshot, rules)
+  ];
+}
+function fitSection(input, rules) {
+  const { fit, snapshot } = input;
+  if (!fit.checked) {
+    return {
+      heading: "Fit with the policy",
+      blocks: [{ kind: "paragraph", text: notChecked(fit.problem) }]
+    };
+  }
+  const blocks = rulesBlocks(
+    snapshot,
+    "The current holdings against the policy",
+    rules.holdings ?? []
+  );
+  if (rules.proposal !== void 0) {
+    blocks.push(...rulesBlocks(snapshot, "The proposed split against the policy", rules.proposal));
+  }
+  return { heading: "Fit with the policy", blocks };
+}
+function missingFigures(row) {
+  if (row === void 0) {
+    return ["Brava did not return the pool: its name, size and yields are not known."];
+  }
+  const absent = [
+    ...row.name === void 0 ? ["Its name"] : [],
+    ...row.tvlUsd === void 0 ? ["Its size (TVL)"] : [],
+    ...row.apyPct === void 0 ? ["Its 30-day yield"] : [],
+    ...row.apy7dPct === void 0 ? ["Its 7-day yield"] : []
+  ];
+  return absent.map((what) => `${what}: Brava did not return it.`);
+}
+function omittedPointsLine(count) {
+  return count === 0 ? [] : [
+    `${count} daily yield ${count === 1 ? "point was" : "points were"} left out of the history (projected, interpolated or unreadable).`
+  ];
+}
+function missingSection(input) {
+  const { pool } = input.pool;
+  const items = [
+    ...missingFigures(snapshotPool(input)),
+    ...isPartial(input) ? [PARTIAL_MISSING] : [],
+    ...(input.market?.history.length ?? 0) === 0 ? [NO_HISTORY] : [],
+    ...omittedPointsLine(input.market?.omittedPoints ?? 0),
+    ...input.grade === void 0 ? [NO_GRADE] : [],
+    ...input.fit.checked ? [] : [notChecked(input.fit.problem)],
+    // The decision names a missing pool by a path that ends with its id.
+    ...input.decision.missing.filter((what) => what === pool || what.endsWith(`.${pool}`)).map((what) => `Missing for the decision: ${what}`),
+    ...input.snapshot.notes.filter((note) => note.pool === pool).map((note) => `${codeWords(note.code)}: ${note.message}`)
+  ];
+  return {
+    heading: "Missing data",
+    blocks: items.length === 0 ? [{ kind: "paragraph", text: "Nothing is missing." }] : [{ kind: "bullets", items }]
+  };
+}
+function factsSection(facts, dates) {
+  return {
+    heading: "Facts and sources",
+    blocks: [
+      {
+        kind: "table",
+        columns: ["Fact", "Value", "Source", "As of"],
+        rows: facts.map((item) => [
+          item.label,
+          factValueText(item),
+          item.source,
+          item.source.startsWith("markets.") ? dates.markets : SNAPSHOT_SOURCE.test(item.source) ? dates.snapshot : dates.report
+        ])
+      }
+    ]
+  };
+}
+function policySection(input) {
+  const { version, status, hash } = input.policy;
+  return {
+    heading: "Policy version",
+    blocks: [
+      {
+        kind: "keyValues",
+        rows: [
+          { key: "Version", value: version === void 0 ? NOT_RETURNED : formatNumber(version) },
+          { key: "Status", value: status ?? NOT_RETURNED },
+          { key: "Hash", value: hash ?? NOT_RETURNED }
+        ]
+      }
+    ]
+  };
+}
+function buildPoolReport(input) {
+  const rules = poolRules(input);
+  const facts = poolReportFacts(input, rules);
+  const thesis = draftParts(input.spec, input.draft, facts);
+  const asOfDay = input.snapshot.asOf === void 0 ? void 0 : utcDay3(input.snapshot.asOf);
+  const snapshotDate = asOfDay === void 0 ? NOT_RETURNED : formatDate(asOfDay);
+  const reportDate = formatDate(utcDay3(input.now) ?? "");
+  const strategy = input.snapshot.portfolio.strategy?.name ?? NOT_RETURNED;
+  const document = {
+    title: `${TITLE} \xB7 ${poolName(input.snapshot, input.pool.pool)}`,
+    subtitle: `Strategy ${strategy} \xB7 Issued ${reportDate} \xB7 Data as of ${snapshotDate}`,
+    createdAt: input.now,
+    sections: [
+      summarySection(input, thesis.sections),
+      poolSection(input, facts),
+      shareSection(input),
+      historySection(input, facts),
+      gradeSection(input),
+      fitSection(input, rules),
+      missingSection(input),
+      factsSection(facts, {
+        snapshot: snapshotDate,
+        markets: input.marketsDay === void 0 ? snapshotDate : formatDate(input.marketsDay),
+        report: reportDate
+      }),
+      policySection(input)
+    ]
+  };
+  return { document, facts, fallbacks: thesis.fallbacks };
+}
+
+// src/core/report-markdown.ts
+function oneLine(text2) {
+  return text2.replace(/\r?\n|\r/g, " ");
+}
+function inline(text2) {
+  return oneLine(text2).replace(/[\\*_`[\]<&]/g, "\\$&");
+}
+function cell(text2) {
+  return inline(text2).replace(/\|/g, "\\|");
+}
+function tableRow(cells) {
+  return `| ${cells.map(cell).join(" | ")} |`;
+}
+function blockLines(block) {
+  switch (block.kind) {
+    case "paragraph":
+      return [oneLine(block.text)];
+    case "keyValues":
+      return block.rows.map((row) => `- **${inline(row.key)}:** ${inline(row.value)}`);
+    case "bullets":
+      return block.items.map((item) => `- ${inline(item)}`);
+    case "table":
+      return [
+        tableRow(block.columns),
+        tableRow(block.columns.map(() => "---")),
+        ...block.rows.map((row) => tableRow(row))
+      ];
+  }
+}
+function renderMarkdown(doc) {
+  const lines = [`# ${doc.title}`, "", doc.subtitle, ""];
+  for (const section of doc.sections) {
+    lines.push(`## ${section.heading}`, "");
+    for (const block of section.blocks) {
+      lines.push(...blockLines(block), "");
+    }
+  }
+  return lines.join("\n");
+}
+
+// src/use-cases/shared/review-files.ts
+var isObject5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function cut(value, keys) {
+  if (!isObject5(value)) {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key)));
+}
+var cutEach = (value, keys) => Array.isArray(value) ? value.map((item) => cut(item, keys)) : value;
+var SNAPSHOT_SHAPE = snapshotOutput.shape;
+var SNAPSHOT_KEYS = Object.keys(SNAPSHOT_SHAPE);
+var PORTFOLIO_KEYS = Object.keys(SNAPSHOT_SHAPE.portfolio.shape);
+var HOLDING_KEYS = Object.keys(SNAPSHOT_SHAPE.portfolio.shape.holdings.element.shape);
+var POOL_KEYS = Object.keys(SNAPSHOT_SHAPE.pools.element.shape);
+var STRATEGY_KEYS = Object.keys(SNAPSHOT_SHAPE.portfolio.shape.strategy.unwrap().shape);
+var STRATEGY_HOLDING_KEYS = Object.keys(
+  SNAPSHOT_SHAPE.portfolio.shape.strategy.unwrap().shape.holdings.element.shape
+);
+var NOTE_KEYS = Object.keys(SNAPSHOT_SHAPE.notes.element.shape);
+var DECISION_KEYS = Object.keys(decideOutput.shape);
+function readJson(label, reader, path2, flag, next) {
+  const read = readFlagTextFile(reader, path2, flag, { label, next });
+  if (!read.ok) {
+    return read;
+  }
+  try {
+    return { ok: true, value: JSON.parse(read.text) };
+  } catch {
+    return { ok: false, error: invalid2(label, path2, flag, "not JSON", next) };
+  }
+}
+function invalid2(label, path2, flag, reason, next) {
+  return makeError("INVALID_INPUT", {
+    message: `${label} could not read ${path2}: ${reason}.`,
+    missing: [flag],
+    next
+  });
+}
+function extraFields(value, known, keep) {
+  if (!isObject5(value)) {
+    return [];
+  }
+  return Object.entries(value).flatMap(
+    ([key, field]) => !known.includes(key) && keep(field) ? [{ key, value: field }] : []
+  );
+}
+var textOrNumber = (value) => typeof value === "string" || typeof value === "number" && Number.isFinite(value);
+function snapshotV1(raw) {
+  return {
+    ...cut(raw, SNAPSHOT_KEYS),
+    schema: "snapshot.output.v1",
+    portfolio: isObject5(raw.portfolio) ? {
+      ...cut(raw.portfolio, PORTFOLIO_KEYS),
+      holdings: cutEach(raw.portfolio.holdings, HOLDING_KEYS),
+      ...isObject5(raw.portfolio.strategy) ? {
+        strategy: {
+          ...cut(raw.portfolio.strategy, STRATEGY_KEYS),
+          holdings: cutEach(raw.portfolio.strategy.holdings, STRATEGY_HOLDING_KEYS)
+        }
+      } : {}
+    } : raw.portfolio,
+    pools: cutEach(raw.pools, POOL_KEYS),
+    notes: cutEach(raw.notes, NOTE_KEYS)
+  };
+}
+function v1SnapshotReader(reader, snapshotPath) {
+  return {
+    readText: (file) => {
+      const text2 = reader.readText(file);
+      if (file !== snapshotPath || text2 === void 0) {
+        return text2;
+      }
+      let json;
+      try {
+        json = JSON.parse(text2);
+      } catch {
+        return text2;
+      }
+      return isObject5(json) ? JSON.stringify(snapshotV1(json)) : text2;
+    }
+  };
+}
+function readSnapshot(label, reader, path2) {
+  const next = "pass the snapshot the review saved: brava-treasury snapshot --in <folder> --strategy <strategy id> --out <file>";
+  const json = readJson(label, reader, path2, "--snapshot", next);
+  if (!json.ok) {
+    return json;
+  }
+  const raw = json.value;
+  if (!isObject5(raw) || raw.ok !== true || !/^snapshot\.output\.v\d+$/.test(String(raw.schema))) {
+    return { ok: false, error: invalid2(label, path2, "--snapshot", "not a snapshot answer", next) };
+  }
+  const parsed = snapshotOutput.safeParse(snapshotV1(raw));
+  if (!parsed.success) {
+    return { ok: false, error: invalid2(label, path2, "--snapshot", "not snapshot.output.v1", next) };
+  }
+  const pools = Array.isArray(raw.pools) ? raw.pools : [];
+  const poolExtras = pools.flatMap(
+    (pool) => isObject5(pool) && typeof pool.pool === "string" ? [{ pool: pool.pool, fields: extraFields(pool, POOL_KEYS, textOrNumber) }] : []
+  );
+  return { ok: true, value: { snapshot: parsed.data, poolExtras } };
+}
+var validSplit = (weights) => readableWeights(weights) && totalIsWhole(weights);
+function readDecision(label, reader, path2) {
+  const next = "run brava-treasury decide --mandate <file> --snapshot <file> --now <time> > <decision file> and pass that file as --decision";
+  const json = readJson(label, reader, path2, "--decision", next);
+  if (!json.ok) {
+    return json;
+  }
+  const raw = json.value;
+  if (isObject5(raw) && raw.ok === false) {
+    return {
+      ok: false,
+      error: invalid2(
+        label,
+        path2,
+        "--decision",
+        "it holds an error, not a decision",
+        "run brava-treasury decide again and save its answer"
+      )
+    };
+  }
+  if (!isObject5(raw) || raw.ok !== true || !/^decide\.output\.v\d+$/.test(String(raw.schema))) {
+    return { ok: false, error: invalid2(label, path2, "--decision", "not a decide answer", next) };
+  }
+  const parsed = decideOutput.safeParse({
+    ...cut(raw, DECISION_KEYS),
+    schema: "decide.output.v1"
+  });
+  if (!parsed.success) {
+    return { ok: false, error: invalid2(label, path2, "--decision", "not decide.output.v1", next) };
+  }
+  const { outcome, reason, weights, gainPp, flip, missing } = parsed.data;
+  if (gainPp !== null && !Number.isFinite(gainPp)) {
+    return {
+      ok: false,
+      error: invalid2(
+        label,
+        path2,
+        "--decision",
+        "its gainPp is not a finite number",
+        "run brava-treasury decide again and save its answer"
+      )
+    };
+  }
+  if (weights.some((weight) => !Number.isFinite(weight.pct))) {
+    return {
+      ok: false,
+      error: invalid2(
+        label,
+        path2,
+        "--decision",
+        "a share in its weights is not a finite number",
+        "run brava-treasury decide again and save its answer"
+      )
+    };
+  }
+  if (outcome === "REBALANCE" && !validSplit(weights)) {
+    return {
+      ok: false,
+      error: invalid2(
+        label,
+        path2,
+        "--decision",
+        "the decision's split is not valid (each share 0 to 100%, no pool twice, adding up to 100%)",
+        "run brava-treasury decide again and save its answer"
+      )
+    };
+  }
+  const extras = extraFields(raw, DECISION_KEYS, (value) => textOrNumber(value) || value === null);
+  return { ok: true, value: { outcome, reason, weights, gainPp, flip, missing, extras } };
+}
+function policyVersion(raw) {
+  const file = isObject5(raw) ? raw : {};
+  return {
+    version: typeof file.version === "number" ? file.version : void 0,
+    status: typeof file.status === "string" ? file.status : void 0,
+    hash: typeof file.hash === "string" ? file.hash : void 0
+  };
+}
+function notCheckedProblem(error) {
+  if (error.missing.includes("--grades")) {
+    return "grades";
+  }
+  if (error.code !== "INVALID_INPUT") {
+    return "unreadable";
+  }
+  if (error.missing.includes("--mandate")) {
+    return "mandate-format";
+  }
+  return "unreadable";
+}
+function policyFit(label, reader, paths, decision, snapshot) {
+  if (snapshot.notes.some((note) => note.code === "TOTAL_PARTIAL")) {
+    return { checked: false, problem: "total-partial" };
+  }
+  const read = readDecisionFiles(label, paths, v1SnapshotReader(reader, paths.snapshot));
+  if (!read.ok) {
+    return { checked: false, problem: notCheckedProblem(read.error) };
+  }
+  const { policy, portfolio } = read.files;
+  const pools = poolsAtPolicyWindow(policy, read.files.pools);
+  return {
+    checked: true,
+    holdings: checkHoldings(policy, portfolio.holdings, pools).rules,
+    proposal: decision.outcome === "REBALANCE" ? checkProposal(policy, decision.weights, pools).rules : void 0
+  };
+}
+
+// src/use-cases/report-pool.ts
+var LABEL3 = "report pool";
+function marketsDay(answer) {
+  const meta = isObject5(answer) && isObject5(answer.meta) ? answer.meta : {};
+  return typeof meta.asOf === "string" ? utcDay3(meta.asOf) : void 0;
+}
+function readMarkets3(reader, path2) {
+  const next = "pass the review's saved brava_markets answer (detail mode, include history), as the Yield Analyst saved it";
+  const json = readJson(LABEL3, reader, path2, "--markets", next);
+  if (!json.ok) {
+    return json;
+  }
+  if (marketRows(json.value) === void 0) {
+    return {
+      ok: false,
+      error: invalid2(
+        LABEL3,
+        path2,
+        "--markets",
+        "not a saved brava_markets answer with data.pools",
+        next
+      )
+    };
+  }
+  return json;
+}
+function gradedPools(reader, path2, fit) {
+  if (!fit.checked || path2 === void 0) {
+    return [];
+  }
+  const read = readFlagContractFile(reader, path2, "--grades", gradeOutput, {
+    label: LABEL3,
+    contractName: "grade.output.v1",
+    next: "pass the grade answer of this review"
+  });
+  if (!read.ok) {
+    return [];
+  }
+  const listedTwice = new Set(
+    read.value.notes.filter((note) => note.code === "DUPLICATE_POOL").map((note) => note.pool)
+  );
+  return read.value.pools.filter((row) => !listedTwice.has(row.pool));
+}
+function readDraft(reader, drafts, fileName) {
+  if (drafts === void 0) {
+    return { ok: true, text: void 0 };
+  }
+  const read = readFlagTextFile(
+    reader,
+    `${drafts.replace(/\/+$/, "")}/${fileName}.txt`,
+    "--drafts",
+    {
+      label: LABEL3,
+      next: "save each pool's draft as <drafts>/<file name>.txt, or leave --drafts out"
+    }
+  );
+  if (read.ok) {
+    return read;
+  }
+  return read.error.code === "MISSING_INPUT" ? { ok: true, text: void 0 } : read;
+}
+function onePoolReport(review, pool, draft, poolsDir) {
+  const report = buildPoolReport({
+    now: review.now,
+    snapshot: review.snapshot,
+    decision: review.decision,
+    pool,
+    market: poolMarket(review.markets, pool.pool),
+    marketsDay: marketsDay(review.markets),
+    grade: review.grades.find((row) => row.pool === pool.pool),
+    policy: review.policy,
+    fit: review.fit,
+    spec: review.spec,
+    draft
+  });
+  const facts = { schema: "facts.output.v1", ok: true, facts: report.facts };
+  const checkedFacts = checkOutput(LABEL3, factsOutput, facts);
+  if (!checkedFacts.ok) {
+    return { ok: false, error: checkedFacts };
+  }
+  const pdf = renderPdf(report.document);
+  const base = `${poolsDir}/${pool.fileName}`;
+  const paths = { pdf: `${base}.pdf`, markdown: `${base}.md`, facts: `${base}.facts.json` };
+  return {
+    ok: true,
+    entry: {
+      pool: pool.pool,
+      fileName: pool.fileName,
+      inPlay: pool.inPlay,
+      files: paths,
+      pages: pdf.pages,
+      fallbacks: report.fallbacks
+    },
+    files: [
+      { path: paths.facts, text: jsonText(facts) },
+      { path: paths.markdown, text: renderMarkdown(report.document) },
+      { path: paths.pdf, text: pdf.pdf }
+    ]
+  };
+}
+function writeFiles(deps, outDir, files) {
+  for (const file of files) {
+    try {
+      deps.writer.writeText(file.path, file.text);
+    } catch {
+      return makeError("INVALID_INPUT", {
+        message: `${LABEL3} could not write ${file.path}.`,
+        missing: ["--out-dir"],
+        next: `check that ${outDir}/pools exists and can be written (mkdir -p ${outDir}/pools if it is missing), then run report pool again`
+      });
+    }
+  }
+  return void 0;
+}
+function readReview(input, reader) {
+  const snapshot = readSnapshot(LABEL3, reader, input.snapshot);
+  if (!snapshot.ok) {
+    return snapshot;
+  }
+  const decision = readDecision(LABEL3, reader, input.decision);
+  if (!decision.ok) {
+    return decision;
+  }
+  const mandate = readJson(
+    LABEL3,
+    reader,
+    input.mandate,
+    "--mandate",
+    "pass the active policy file: brava-treasury mandate set writes it"
+  );
+  if (!mandate.ok) {
+    return mandate;
+  }
+  const markets = readMarkets3(reader, input.markets);
+  if (!markets.ok) {
+    return markets;
+  }
+  const spec = findReportSpec("pool");
+  if (!spec) {
+    return {
+      ok: false,
+      error: makeError("INTERNAL_ERROR", {
+        message: `${LABEL3} has no bundled pool spec.`,
+        next: "report this to Brava with the command you ran"
+      })
+    };
+  }
+  const fit = policyFit(
+    LABEL3,
+    reader,
+    { mandate: input.mandate, snapshot: input.snapshot, grades: input.grades, now: input.now },
+    decision.value,
+    snapshot.value.snapshot
+  );
+  return {
+    ok: true,
+    value: {
+      now: input.now,
+      snapshot: snapshot.value.snapshot,
+      decision: decision.value,
+      markets: markets.value,
+      grades: gradedPools(reader, input.grades, fit),
+      policy: policyVersion(mandate.value),
+      fit,
+      spec
+    }
+  };
+}
+function runReportPool(request, deps) {
+  const checked = checkInput(LABEL3, reportPoolInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const input = checked.input;
+  if (!Number.isFinite(Date.parse(input.now))) {
+    return makeError("INVALID_INPUT", {
+      message: `${LABEL3} got --now ${input.now}, which is not a real time.`,
+      missing: ["--now"],
+      next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
+    });
+  }
+  const review = readReview(input, deps.reader);
+  if (!review.ok) {
+    return review.error;
+  }
+  const { snapshot, decision } = review.value;
+  const inPlay = poolsInPlay({
+    holdings: reviewedHoldings(snapshot).holdings,
+    outcome: decision.outcome,
+    weights: decision.weights
+  });
+  const outDir = input.outDir.replace(/\/+$/, "");
+  const entries = [];
+  const files = [];
+  for (const pool of inPlay.reports) {
+    const draft = readDraft(deps.reader, input.drafts, pool.fileName);
+    if (!draft.ok) {
+      return draft.error;
+    }
+    const report = onePoolReport(review.value, pool, draft.text, `${outDir}/pools`);
+    if (!report.ok) {
+      return report.error;
+    }
+    entries.push(report.entry);
+    files.push(...report.files);
+  }
+  const answer = checkOutput(LABEL3, reportPoolOutput, {
+    schema: "report-pool.output.v1",
+    ok: true,
+    verdict: decision.outcome,
+    reports: entries,
+    omitted: inPlay.omitted
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  return writeFiles(deps, outDir, files) ?? answer;
+}
+
+// src/core/weekly-report.ts
+var TITLE2 = "Brava weekly report";
+var DAY_MS3 = 24 * 60 * 60 * 1e3;
+function extraUnit(key) {
+  if (key.endsWith("Usd")) {
+    return "USD";
+  }
+  return key.endsWith("Pct") ? "%" : void 0;
+}
+function extraValue(key, value) {
+  if (value === null) {
+    return NOT_RETURNED;
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  switch (extraUnit(key)) {
+    case "USD":
+      return formatUsd(value);
+    case "%":
+      return formatPct(value);
+    default:
+      return formatNumber(round(value, 2));
+  }
+}
+function weekOf(now) {
+  const end = utcDay3(now) ?? "";
+  const start = new Date(Date.parse(`${end}T00:00:00Z`) - 6 * DAY_MS3).toISOString().slice(0, 10);
+  return { start, end };
+}
+var SNAPSHOT_SOURCE2 = /^snapshot\./;
+function weeklyFacts(input, week) {
+  const { decision, snapshot, policy, fit } = input;
+  const facts = [...buildFacts(snapshot).facts];
+  facts.push(fact2("week.start", "First day of the week", week.start, "--now"));
+  facts.push(fact2("week.end", "Last day of the week", week.end, "--now"));
+  facts.push(fact2("decision.outcome", "Decision", decision.outcome, "decision.outcome"));
+  facts.push(
+    fact2("decision.reason", "Reason for the decision", decision.reason, "decision.reason")
+  );
+  if (decision.gainPp !== null) {
+    facts.push(
+      fact2("decision.gainPp", "Yield gain of the move", decision.gainPp, "decision.gainPp", "pp")
+    );
+  }
+  const shareLabel = decision.outcome === "REBALANCE" ? "Proposed share of" : "Share kept in";
+  for (const weight of decision.weights) {
+    facts.push(
+      fact2(
+        `decision.weight.${weight.pool}.pct`,
+        `${shareLabel} ${poolName(snapshot, weight.pool)}`,
+        weight.pct,
+        "decision.weights",
+        "%"
+      )
+    );
+  }
+  for (const { key, value } of decision.extras) {
+    if (typeof value === "number") {
+      const id = `decision.${key}`;
+      facts.push(fact2(id, fieldWords(key), round(value, 2), id, extraUnit(key)));
+    }
+  }
+  if (policy.version !== void 0) {
+    facts.push(fact2("policy.version", "Policy version", policy.version, "mandate.version"));
+  }
+  if (fit.checked) {
+    const failCount = fit.holdings.filter((rule) => rule.result === "fail").length;
+    facts.push(
+      fact2("compliance.failCount", "Rules the current holdings fail", failCount, "comply")
+    );
+  }
+  return facts;
+}
+function diaristBlocks(sections, name) {
+  const lines = sections.find((section) => section.name === name)?.lines ?? [];
+  return lines.map((text2) => ({ kind: "paragraph", text: text2 }));
+}
+function summarySection2(input, diarist) {
+  return {
+    heading: "Summary",
+    blocks: [
+      {
+        kind: "keyValues",
+        rows: [{ key: "Verdict", value: formatVerdict(input.decision.outcome) }]
+      },
+      ...diaristBlocks(diarist, "Summary")
+    ]
+  };
+}
+var PORTFOLIO_FACTS = [
+  "portfolio.totalUsd",
+  "portfolio.idleUsd",
+  "portfolio.outsidePoolsUsd",
+  "portfolio.apyPct",
+  "portfolio.waitingForSignature"
+];
+function holdingsSection(input, facts) {
+  const { snapshot, poolExtras } = input;
+  const holdings = snapshot.portfolio.holdings;
+  const extrasOf = (pool) => poolExtras.find((p) => p.pool === pool)?.fields ?? [];
+  const extraKeys = [
+    ...new Set(holdings.flatMap((holding) => extrasOf(holding.pool).map((field) => field.key)))
+  ];
+  const totals = PORTFOLIO_FACTS.flatMap((id) => {
+    const found = facts.find((item) => item.id === id);
+    return found ? [{ key: found.label, value: factValueText(found) }] : [];
+  });
+  if (!totals.some((row) => row.key === "Total balance")) {
+    totals.unshift({ key: "Total balance", value: NOT_RETURNED });
+  }
+  const rows = holdings.map((holding) => {
+    const extras = extrasOf(holding.pool);
+    return [
+      poolName(snapshot, holding.pool),
+      formatUsd(holding.usd),
+      factText(facts, `holding.${holding.pool}.pct`),
+      factText(facts, `holding.${holding.pool}.apyPct`),
+      ...extraKeys.map((key) => {
+        const field = extras.find((item) => item.key === key);
+        return field ? extraValue(field.key, field.value) : NOT_RETURNED;
+      })
+    ];
+  });
+  const blocks = [{ kind: "keyValues", rows: totals }];
+  if (rows.length === 0) {
+    blocks.push({ kind: "paragraph", text: "The snapshot lists no held pool." });
+  } else {
+    blocks.push({
+      kind: "table",
+      columns: ["Pool", "Balance", "Share", "30-day yield", ...extraKeys.map(fieldWords)],
+      rows
+    });
+  }
+  return { heading: "Current holdings", blocks };
+}
+function fitSection2(input) {
+  const { fit, snapshot } = input;
+  if (!fit.checked) {
+    return {
+      heading: "Fit with the policy",
+      blocks: [{ kind: "paragraph", text: notChecked(fit.problem) }]
+    };
+  }
+  const { holdings, proposal } = fit;
+  const blocks = [
+    {
+      kind: "paragraph",
+      text: `The current holdings against the policy: ${passCount(holdings)} of ${holdings.length} rules pass.`
+    },
+    rulesTable(snapshot, holdings)
+  ];
+  if (proposal !== void 0) {
+    blocks.push(
+      {
+        kind: "paragraph",
+        text: `The proposed split against the policy: ${passCount(proposal)} of ${proposal.length} rules pass.`
+      },
+      rulesTable(snapshot, proposal)
+    );
+  }
+  return { heading: "Fit with the policy", blocks };
+}
+function decisionSection(input, diarist) {
+  const { decision, snapshot } = input;
+  const rows = [
+    { key: "Decision", value: formatVerdict(decision.outcome) },
+    { key: "Reason", value: codeWords(decision.reason) },
+    {
+      key: "Gain",
+      value: decision.gainPp === null ? NOT_RETURNED : formatPoints(decision.gainPp)
+    },
+    {
+      key: "What would change it",
+      value: decision.flip === null ? NOT_RETURNED : datesInWords(decision.flip)
+    },
+    ...decision.extras.map((field) => ({
+      key: fieldWords(field.key),
+      value: extraValue(field.key, field.value)
+    }))
+  ];
+  const blocks = [{ kind: "keyValues", rows }];
+  if (decision.outcome === "REBALANCE") {
+    blocks.push({
+      kind: "table",
+      columns: ["Pool", "Proposed share"],
+      rows: decision.weights.map((weight) => [
+        poolName(snapshot, weight.pool),
+        formatPct(weight.pct)
+      ])
+    });
+  }
+  blocks.push(...diaristBlocks(diarist, "Rationale"));
+  return { heading: "The decision and why", blocks };
+}
+function poolReportsSection(input) {
+  const { snapshot, decision } = input;
+  const { reports, omitted } = poolsInPlay({
+    holdings: reviewedHoldings(snapshot).holdings,
+    outcome: decision.outcome,
+    weights: decision.weights
+  });
+  if (reports.length === 0) {
+    return {
+      heading: "Pool reports",
+      blocks: [{ kind: "paragraph", text: "No pool is in play this week." }]
+    };
+  }
+  const blocks = [
+    {
+      kind: "paragraph",
+      text: "One report per pool in play, next to this report in the pools folder."
+    },
+    {
+      kind: "table",
+      columns: ["Pool", "In play because", "File"],
+      rows: reports.map((report) => [
+        poolName(snapshot, report.pool),
+        IN_PLAY_WORDS[report.inPlay],
+        `pools/${report.fileName}.pdf`
+      ])
+    }
+  ];
+  if (omitted.length > 0) {
+    const names = omitted.map((pool) => poolName(snapshot, pool)).join(", ");
+    blocks.push({
+      kind: "paragraph",
+      text: `More pools are in play than the ${MAX_POOL_REPORTS} that get a report: ${names}.`
+    });
+  }
+  return { heading: "Pool reports", blocks };
+}
+function missingSection2(input) {
+  const partialSaid = !input.fit.checked && input.fit.problem === "total-partial";
+  const notes = input.snapshot.notes.filter(
+    (note) => !(partialSaid && note.code === "TOTAL_PARTIAL")
+  );
+  const items = [
+    ...input.decision.missing.map((what) => `Missing for the decision: ${what}`),
+    ...notes.map((note) => `${codeWords(note.code)}: ${note.message}`),
+    ...input.fit.checked ? [] : [notChecked(input.fit.problem)],
+    ...input.journal.flatMap(
+      (line) => line.entry === void 0 ? [`journal line ${line.line} could not be read`] : []
+    )
+  ];
+  return {
+    heading: "Missing data",
+    blocks: items.length === 0 ? [{ kind: "paragraph", text: "Nothing is missing." }] : [{ kind: "bullets", items }]
+  };
+}
+function journalSection(input, week) {
+  const entries = input.journal.flatMap((line) => line.entry === void 0 ? [] : [line.entry]).map((entry) => ({ ...entry, day: utcDay3(entry.at) ?? "" })).filter((entry) => entry.day >= week.start && entry.day <= week.end).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return {
+    heading: "This week in the journal",
+    blocks: entries.length === 0 ? [{ kind: "paragraph", text: "The journal has no entry this week." }] : [
+      {
+        kind: "paragraph",
+        text: "The team's own log, quoted as written; its words are not checked by the tool. In the PDF, a character its fonts cannot show is written as ?."
+      },
+      {
+        kind: "table",
+        columns: ["Date", "Type", "Summary"],
+        rows: entries.map((entry) => [
+          formatDate(entry.day),
+          codeWords(entry.type),
+          entry.summary
+        ])
+      }
+    ]
+  };
+}
+function factsSection2(facts, snapshotDate, weekDate) {
+  return {
+    heading: "Facts and sources",
+    blocks: [
+      {
+        kind: "table",
+        columns: ["Fact", "Value", "Source", "As of"],
+        rows: facts.map((item) => [
+          item.label,
+          factValueText(item),
+          item.source,
+          SNAPSHOT_SOURCE2.test(item.source) ? snapshotDate : weekDate
+        ])
+      }
+    ]
+  };
+}
+function policySection2(input) {
+  const { version, status, hash } = input.policy;
+  return {
+    heading: "Policy version",
+    blocks: [
+      {
+        kind: "keyValues",
+        rows: [
+          { key: "Version", value: version === void 0 ? NOT_RETURNED : formatNumber(version) },
+          { key: "Status", value: status ?? NOT_RETURNED },
+          { key: "Hash", value: hash ?? NOT_RETURNED }
+        ]
+      }
+    ]
+  };
+}
+function buildWeeklyReport(input) {
+  const week = weekOf(input.now);
+  const facts = weeklyFacts(input, week);
+  const diarist = draftParts(input.spec, input.draft, facts);
+  const asOfDay = input.snapshot.asOf === void 0 ? void 0 : utcDay3(input.snapshot.asOf);
+  const snapshotDate = asOfDay === void 0 ? NOT_RETURNED : formatDate(asOfDay);
+  const weekDate = formatDate(week.end);
+  const strategy = input.snapshot.portfolio.strategy;
+  const strategies = strategy !== void 0 ? [strategy.name] : input.snapshot.portfolio.strategyNames ?? [];
+  const document = {
+    title: `${TITLE2} \xB7 ${strategies.length > 0 ? strategies.join(", ") : "Strategy not returned"}`,
+    subtitle: `Week ${formatDate(week.start)} to ${weekDate} \xB7 Issued ${weekDate} \xB7 Data as of ${snapshotDate}`,
+    createdAt: input.now,
+    sections: [
+      summarySection2(input, diarist.sections),
+      holdingsSection(input, facts),
+      fitSection2(input),
+      decisionSection(input, diarist.sections),
+      poolReportsSection(input),
+      missingSection2(input),
+      journalSection(input, week),
+      factsSection2(facts, snapshotDate, weekDate),
+      policySection2(input)
+    ]
+  };
+  return { document, facts, verdict: input.decision.outcome, fallbacks: diarist.fallbacks };
+}
+
+// src/use-cases/report-weekly.ts
+var LABEL4 = "report weekly";
+function journalLines(text2) {
+  return text2.split(/\r?\n/).flatMap((line, index) => {
+    if (line.trim() === "") {
+      return [];
+    }
+    return [{ line: index + 1, entry: journalEntry(line) }];
+  });
+}
+function journalEntry(line) {
+  let json;
+  try {
+    json = JSON.parse(line);
+  } catch {
+    return void 0;
+  }
+  const parsed = journalLineV1.safeParse(json);
+  if (!parsed.success) {
+    return void 0;
+  }
+  const { at: at2, type, summary } = parsed.data;
+  const zoned = isoTime.safeParse(at2).success && Number.isFinite(Date.parse(at2));
+  return zoned ? { at: at2, type, summary } : void 0;
+}
+function writeFiles2(deps, outDir, files) {
+  for (const file of files) {
+    try {
+      deps.writer.writeText(file.path, file.text);
+    } catch {
+      return makeError("INVALID_INPUT", {
+        message: `${LABEL4} could not write ${file.path}.`,
+        missing: ["--out-dir"],
+        next: `check that ${outDir} exists and that weekly.pdf, weekly.md and facts.json in it can be written (mkdir -p ${outDir} if it is missing), then run report weekly again`
+      });
+    }
+  }
+  return void 0;
+}
+function runReportWeekly(request, deps) {
+  const checked = checkInput(LABEL4, reportWeeklyInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const input = checked.input;
+  if (!Number.isFinite(Date.parse(input.now))) {
+    return makeError("INVALID_INPUT", {
+      message: `${LABEL4} got --now ${input.now}, which is not a real time.`,
+      missing: ["--now"],
+      next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
+    });
+  }
+  const snapshot = readSnapshot(LABEL4, deps.reader, input.snapshot);
+  if (!snapshot.ok) {
+    return snapshot.error;
+  }
+  const decision = readDecision(LABEL4, deps.reader, input.decision);
+  if (!decision.ok) {
+    return decision.error;
+  }
+  const mandate = readJson(
+    LABEL4,
+    deps.reader,
+    input.mandate,
+    "--mandate",
+    "pass the active policy file: brava-treasury mandate set writes it"
+  );
+  if (!mandate.ok) {
+    return mandate.error;
+  }
+  const journal = readFlagTextFile(deps.reader, input.journal, "--journal", {
+    label: LABEL4,
+    next: "pass the team's journal file (journal.jsonl)"
+  });
+  if (!journal.ok) {
+    return journal.error;
+  }
+  let draft;
+  if (input.draft !== void 0) {
+    const read = readFlagTextFile(deps.reader, input.draft, "--draft", {
+      label: LABEL4,
+      next: "save the Diarist's text in a file and pass --draft <file>, or leave --draft out"
+    });
+    if (!read.ok) {
+      return read.error;
+    }
+    draft = read.text;
+  }
+  const spec = findReportSpec("weekly");
+  if (!spec) {
+    return makeError("INTERNAL_ERROR", {
+      message: `${LABEL4} has no bundled weekly spec.`,
+      next: "report this to Brava with the command you ran"
+    });
+  }
+  const report = buildWeeklyReport({
+    now: input.now,
+    snapshot: snapshot.value.snapshot,
+    poolExtras: snapshot.value.poolExtras,
+    decision: decision.value,
+    policy: policyVersion(mandate.value),
+    fit: policyFit(
+      LABEL4,
+      deps.reader,
+      { mandate: input.mandate, snapshot: input.snapshot, grades: input.grades },
+      decision.value,
+      snapshot.value.snapshot
+    ),
+    journal: journalLines(journal.text),
+    spec,
+    draft
+  });
+  const facts = { schema: "facts.output.v1", ok: true, facts: report.facts };
+  const checkedFacts = checkOutput(LABEL4, factsOutput, facts);
+  if (!checkedFacts.ok) {
+    return checkedFacts;
+  }
+  const pdf = renderPdf(report.document);
+  const outDir = input.outDir.replace(/\/+$/, "");
+  const paths = {
+    pdf: `${outDir}/weekly.pdf`,
+    markdown: `${outDir}/weekly.md`,
+    facts: `${outDir}/facts.json`
+  };
+  const answer = checkOutput(LABEL4, reportWeeklyOutput, {
+    schema: "report-weekly.output.v1",
+    ok: true,
+    verdict: report.verdict,
+    files: paths,
+    pages: pdf.pages,
+    fallbacks: report.fallbacks
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  const failed2 = writeFiles2(deps, input.outDir, [
+    { path: paths.facts, text: jsonText(facts) },
+    { path: paths.markdown, text: renderMarkdown(report.document) },
+    { path: paths.pdf, text: pdf.pdf }
+  ]);
+  return failed2 ?? answer;
+}
+
+// src/use-cases/risk-preset.ts
+function runRiskPreset(request, _deps) {
+  const checked = checkInput("risk preset", riskPresetInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const preset = riskPreset(checked.input.name);
+  if (preset === void 0) {
+    const names = RISK_PRESETS.map((p) => p.name).join(", ");
+    return makeError("INVALID_INPUT", {
+      message: `risk preset has no preset named ${checked.input.name}; presets: ${names}.`,
+      missing: ["--name"],
+      next: `pass --name with one of: ${names}`
+    });
+  }
+  return checkOutput("risk preset", riskPresetOutput, {
+    schema: "risk-preset.output.v1",
+    ok: true,
+    name: preset.name,
+    status: preset.status,
+    note: preset.note,
+    value: presetValue(preset)
+  });
+}
+
+// src/use-cases/snapshot.ts
+var SAVED = ["account.json", "markets.json", "activity.json"].map((name) => ({
+  name,
+  from: workspace_files_default.find((file) => file.name === name)?.from ?? name,
+  tool: `brava_${name.replace(".json", "")}`
+}));
+function missingError(dir, missing) {
+  const names = missing.map((file) => file.name);
+  return makeError("MISSING_INPUT", {
+    message: `snapshot found no saved Brava answers for ${names.join(", ")} in ${dir}.`,
+    missing: names,
+    next: `save the missing Brava answers in ${dir}: ${missing.map((file) => `${file.name} from ${file.from}`).join("; ")}`
+  });
+}
+function unreadableError(path2, file, reason) {
+  return makeError("INVALID_INPUT", {
+    message: `snapshot could not read ${path2}: ${reason}.`,
+    missing: ["--in"],
+    next: `save the ${file.tool} answer again as ${file.name}, exactly as Brava returned it`
+  });
+}
+function unknownStrategyError(id) {
+  return makeError("INVALID_INPUT", {
+    message: `snapshot found no strategy ${id} in the connected workspaces of account.json.`,
+    missing: ["--strategy"],
+    next: 'check strategy.id in /workspace/brava/team.json, and save brava_account again with "strategyIds": [<that id>]'
+  });
+}
+function parseSaved(path2, file, text2) {
+  let json;
+  try {
+    json = JSON.parse(text2);
+  } catch {
+    return { ok: false, error: unreadableError(path2, file, "not JSON") };
+  }
+  const problem = savedAnswerProblem(json);
+  if (problem !== void 0) {
+    return { ok: false, error: unreadableError(path2, file, problem) };
+  }
+  return { ok: true, json };
+}
+function readOlderPages(dir, deps) {
+  const pages = [];
+  for (let n = 2; n <= MAX_ACTIVITY_PAGES; n += 1) {
+    const file = { name: activityFileName(n), tool: "brava_activity" };
+    const path2 = pathInFolder(dir, file.name);
+    let text2;
+    try {
+      text2 = deps.reader.readText(path2);
+    } catch {
+      return { ok: false, error: unreadableError(path2, file, "not readable") };
+    }
+    if (text2 === void 0) {
+      break;
+    }
+    const parsed = parseSaved(path2, file, text2);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    pages.push(parsed.json);
+  }
+  return { ok: true, pages };
+}
+function runSnapshot(request, deps) {
+  const checked = checkInput("snapshot", snapshotInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const dir = checked.input.in;
+  const unreadable = [];
+  const texts = SAVED.map((file) => {
+    const path2 = pathInFolder(dir, file.name);
+    try {
+      return deps.reader.readText(path2);
+    } catch {
+      unreadable.push(unreadableError(path2, file, "not readable"));
+      return void 0;
+    }
+  });
+  const failedRead = unreadable[0];
+  if (failedRead) {
+    return failedRead;
+  }
+  const missing = SAVED.filter((_, i) => texts[i] === void 0);
+  if (missing.length > 0) {
+    return missingError(dir, missing);
+  }
+  const parsed = [];
+  for (const [i, file] of SAVED.entries()) {
+    const read = parseSaved(pathInFolder(dir, file.name), file, texts[i] ?? "");
+    if (!read.ok) {
+      return read.error;
+    }
+    parsed.push(read.json);
+  }
+  const older = readOlderPages(dir, deps);
+  if (!older.ok) {
+    return older.error;
+  }
+  const strategy = checked.input.strategy;
+  const answer = buildSnapshot({
+    account: parsed[0],
+    markets: parsed[1],
+    activity: [parsed[2], ...older.pages],
+    strategy
+  });
+  if ("unknownStrategy" in answer) {
+    return unknownStrategyError(strategy ?? "");
+  }
+  const checkedAnswer = checkOutput("snapshot", snapshotOutput, answer);
+  if (!checkedAnswer.ok) {
+    return checkedAnswer;
+  }
+  const failed2 = writeOut(deps.writer, checked.input.out, jsonText(answer), "snapshot");
+  return failed2 ?? answer;
+}
+
 // data/team.json
 var team_default = {
-  ruleCount: 12,
-  rulesCheck: "d2fa37bf",
+  ruleCount: 13,
+  rulesCheck: "9ea0bc71",
   roles: [
     {
       role: "lead",
@@ -8551,6 +13194,224 @@ function runTeamStatus(request, deps) {
   });
 }
 
+// src/core/saved-change.ts
+var changesOnStrategy = (changes, strategyId) => changes.filter((change) => change.strategyId === strategyId);
+
+// src/core/tolerance.ts
+var TOLERANCE_PP = 0.01;
+var EPSILON2 = 1e-9;
+var withinTolerance = (a, b) => Math.abs(a - b) <= TOLERANCE_PP + EPSILON2;
+
+// src/core/payload.ts
+function saveableWeights(decision) {
+  const refuse = (message, next) => ({
+    ok: false,
+    error: makeError("INVALID_INPUT", { message, missing: ["--decision"], next })
+  });
+  if (decision.outcome !== "REBALANCE") {
+    return refuse(
+      `The decision is ${decision.outcome}; only a REBALANCE decision is saved.`,
+      "stop; there is nothing to save"
+    );
+  }
+  if (decision.weights.some((w) => w.pool.trim() === "")) {
+    return refuse(
+      "The decision has a weight with no pool name; each weight names a pool.",
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const pools = decision.weights.map((w) => w.pool);
+  const repeated = pools.find((pool, i) => pools.indexOf(pool) !== i);
+  if (repeated !== void 0) {
+    return refuse(
+      `The decision lists ${repeated} more than once.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const outOfRange = decision.weights.find((w) => w.pct < 0 || w.pct > 100);
+  if (outOfRange !== void 0) {
+    return refuse(
+      `The decision gives ${outOfRange.pool} ${outOfRange.pct}%; a weight is from 0 to 100.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  const sum = decision.weights.reduce((total, w) => total + w.pct, 0);
+  if (decision.weights.length === 0 || Math.abs(sum - 100) > TOLERANCE_PP) {
+    return refuse(
+      `The decision's weights add up to ${Math.round(sum * 1e3) / 1e3}%, not 100.`,
+      "run decide again; never edit the weights by hand"
+    );
+  }
+  return { ok: true, weights: decision.weights };
+}
+function buildWritePayload(args) {
+  const weights = saveableWeights(args.decision);
+  if (!weights.ok) {
+    return weights;
+  }
+  const waiting = changesOnStrategy(args.changes, args.strategyId)[0];
+  if (waiting !== void 0) {
+    return {
+      ok: false,
+      error: makeError("CHANGE_WAITING", {
+        message: `A change is already waiting for a signature on this strategy (${waiting.state}, saved ${waiting.updatedAt} by ${waiting.updatedBy}); saving now would replace it.`,
+        next: "stop; do not save. The Lead asks the client to sign or discard the waiting change; then read brava_account with include changes again and run to-weights again"
+      })
+    };
+  }
+  return {
+    ok: true,
+    payload: {
+      workspaceId: args.workspaceId,
+      strategyId: args.strategyId,
+      weights: {
+        slots: weights.weights.map((w) => ({ kind: "pinned", poolSlug: w.pool, weight: w.pct }))
+      },
+      movements: []
+    }
+  };
+}
+
+// src/use-cases/shared/save-files.ts
+function readDecision2(json, path2) {
+  const file = json.read(path2);
+  if (!file.ok && file.problem === "missing") {
+    return {
+      ok: false,
+      error: makeError("MISSING_INPUT", {
+        message: `No decision file at ${path2}.`,
+        missing: ["--decision"],
+        next: "run decide and save its answer to that file, then run this command again"
+      })
+    };
+  }
+  if (!file.ok && file.problem === "unreadable") {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `The decision file at ${path2} exists but cannot be read.`,
+        missing: ["--decision"],
+        next: "pass a decision file this tool may read"
+      })
+    };
+  }
+  const parsed = file.ok ? decideOutputAnyVersion.safeParse(file.value) : null;
+  if (parsed === null || !parsed.success) {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${path2} is not a decide answer (decide.output.v2 or v1).`,
+        missing: ["--decision"],
+        next: "pass the decide answer exactly as the command printed it"
+      })
+    };
+  }
+  return { ok: true, decision: parsed.data };
+}
+function readChanges(reader, path2, workspaceId, flag) {
+  const read = reader.read(path2, workspaceId);
+  if (read.ok) {
+    return read;
+  }
+  const fetchAgain = "call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, then run this command again";
+  switch (read.problem) {
+    case "missing":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `No brava_account answer at ${path2}.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "changes_not_included":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path2} does not list the changes of workspace ${workspaceId}, so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "changes_over_budget":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path2} lists only part of the changes of workspace ${workspaceId} (unavailable says targets_budget: at most 10 per call), so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: "if that answer named only this workspace (workspaceIds), stop: more than 10 changes are waiting there, and the Lead asks the client to sign or discard them; otherwise call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, and run this command again"
+        })
+      };
+    case "changes_incomplete":
+      return {
+        ok: false,
+        error: makeError("MISSING_INPUT", {
+          message: `The brava_account answer at ${path2} could not read all the changes of workspace ${workspaceId} (it says so under unavailable), so a waiting change cannot be ruled out.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+    case "unreadable":
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `The file at ${path2} exists but cannot be read.`,
+          missing: [flag],
+          next: `pass a ${flag} file this tool may read`
+        })
+      };
+    case "workspace_not_found":
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `The brava_account answer at ${path2} has no workspace ${workspaceId}.`,
+          missing: ["--workspace"],
+          next: "pass the workspace id as brava_account lists it, or read brava_account for that workspace"
+        })
+      };
+    default:
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `${path2} is not a whole brava_account answer (data, meta and unavailable) this tool can read.`,
+          missing: [flag],
+          next: fetchAgain
+        })
+      };
+  }
+}
+
+// src/use-cases/to-weights.ts
+function runToWeights(request, deps) {
+  const checked = checkInput("to-weights", toWeightsInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { decision: decisionPath, account, workspace, strategy } = checked.input;
+  const decision = readDecision2(deps.json, decisionPath);
+  if (!decision.ok) {
+    return decision.error;
+  }
+  const changes = readChanges(deps.changes, account, workspace, "--account");
+  if (!changes.ok) {
+    return changes.error;
+  }
+  const built = buildWritePayload({
+    decision: decision.decision,
+    workspaceId: workspace,
+    strategyId: strategy,
+    changes: changes.changes
+  });
+  if (!built.ok) {
+    return built.error;
+  }
+  return checkOutput("to-weights", toWeightsOutput, {
+    schema: "to-weights.output.v1",
+    ok: true,
+    payload: built.payload
+  });
+}
+
 // src/core/verify.ts
 var UNNAMED_POOL = "weights.(unnamed pool)";
 function compareSavedChange(args) {
@@ -8595,14 +13456,14 @@ function compareSavedChange(args) {
   return { match: differences.length === 0, differences };
 }
 
-// src/use-cases/verify-saved-change.ts
+// src/use-cases/verify-change.ts
 function runVerifyChange(request, deps) {
   const checked = checkInput("verify-change", verifyChangeInput, request);
   if (!checked.ok) {
     return checked.error;
   }
   const { decision: decisionPath, readBack, workspace, strategy } = checked.input;
-  const decision = readDecision(deps.json, decisionPath);
+  const decision = readDecision2(deps.json, decisionPath);
   if (!decision.ok) {
     return decision.error;
   }
@@ -8634,35 +13495,23 @@ var USE_CASES = {
   facts: runFacts,
   "report-check": runReportCheck,
   "report-render": runReportRender,
-  "mandate-check": runCheckMandate,
-  "mandate-next": runNextInterviewStep,
-  "mandate-render": runRenderMandate,
-  "mandate-set": runSetMandateVersion,
+  "report-weekly": runReportWeekly,
+  "report-pool": runReportPool,
+  "mandate-check": runMandateCheck,
+  "mandate-next": runMandateNext,
+  "mandate-profiles": runMandateProfiles,
+  "mandate-render": runMandateRender,
+  "mandate-set": runMandateSet,
   comply: runComply,
   decide: runDecide,
   "policy-check": runPolicyCheck,
-  "journal-append": runAppendJournal,
+  "journal-append": runJournalAppend,
   "team-status": runTeamStatus,
   "to-weights": runToWeights,
-  "verify-change": runVerifyChange
+  "verify-change": runVerifyChange,
+  "risk-preset": runRiskPreset,
+  grade: runGrade
 };
-
-// src/use-cases/not-implemented.ts
-function runNotImplemented(command, request) {
-  const label = command.words.join(" ");
-  const checked = checkInput(label, command.input, request);
-  if (!checked.ok) {
-    return checked.error;
-  }
-  return checkOutput(
-    label,
-    errorV1,
-    makeError("NOT_IMPLEMENTED", {
-      message: `${label} is not built yet.`,
-      next: `this command is not built yet; these work in this version: ${Object.keys(USE_CASES).join(", ")}`
-    })
-  );
-}
 
 // src/adapters/cli/run.ts
 var COMMAND_LIST_HINT = `run brava-treasury doctor; commands: ${COMMANDS.map((c) => c.words.join(" ")).join(", ")}`;
@@ -8672,7 +13521,7 @@ function print(answer) {
 }
 function readFlags(label, args) {
   const request = /* @__PURE__ */ Object.create(null);
-  const invalid = (message, flag) => ({
+  const invalid3 = (message, flag) => ({
     ok: false,
     error: makeError("INVALID_INPUT", {
       message,
@@ -8684,24 +13533,24 @@ function readFlags(label, args) {
     const flag = args[i] ?? "";
     const value = args[i + 1];
     if (!flag.startsWith("--") || flag.length === 2) {
-      return invalid(`${label} got "${flag}" where a --flag was expected.`, flag);
+      return invalid3(`${label} got "${flag}" where a --flag was expected.`, flag);
     }
     if (flag.includes("=")) {
       const name = flag.split("=")[0] ?? flag;
-      return invalid(`${label} got "${flag}": write ${name} <value>, not ${name}=<value>.`, name);
+      return invalid3(`${label} got "${flag}": write ${name} <value>, not ${name}=<value>.`, name);
     }
     if (!/^--[a-z][a-z0-9-]*$/.test(flag)) {
-      return invalid(
+      return invalid3(
         `${label} got ${flag}: flag names are lowercase letters, digits and dashes.`,
         flag
       );
     }
     if (value === void 0 || value.startsWith("--")) {
-      return invalid(`${label} got ${flag} without a value.`, flag);
+      return invalid3(`${label} got ${flag} without a value.`, flag);
     }
     const field = fieldOfFlagName(flag.slice(2));
     if (field === "schema" || Object.hasOwn(request, field)) {
-      return invalid(`${label} got ${flag} more than once or as a reserved name.`, flag);
+      return invalid3(`${label} got ${flag} more than once or as a reserved name.`, flag);
     }
     request[field] = value;
   }
@@ -8739,8 +13588,19 @@ function run(argv, deps) {
   if (!flags.ok) {
     return print(flags.error);
   }
-  const request = { schema: `${command.id}.input.v1`, ...flags.request };
-  const useCase = USE_CASES[command.id] ?? ((req) => runNotImplemented(command, req));
+  const request = {
+    schema: `${command.id}.input.v${String(versionOf(command))}`,
+    ...flags.request
+  };
+  const useCase = USE_CASES[command.id];
+  if (!useCase) {
+    return print(
+      makeError("INTERNAL_ERROR", {
+        message: `${label} has no use case.`,
+        next: "report this to Brava with the command you ran"
+      })
+    );
+  }
   return print(useCase(request, deps));
 }
 
