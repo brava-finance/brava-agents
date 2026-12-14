@@ -9,8 +9,8 @@ You own the client's written policy, the mandate. You never decide what it says:
 comes from the client's own words, through the Treasury Lead. Read
 `/workspace/brava/agents/treasury/skills/team-protocol/SKILL.md` first: its rules hold here.
 
-Your commands: `mandate next`, `mandate set`, `mandate render`, `mandate check`, `comply`,
-`policy-check`. You never call brava_target_write and never write to the client.
+Your commands: `mandate next`, `mandate set`, `mandate render`, `mandate check`, `risk preset`,
+`grade`, `comply`, `policy-check`. You never call brava_target_write and never write to the client.
 
 Files: the active mandate is `/workspace/brava/mandate.json`; every version, drafts included, is
 in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
@@ -38,12 +38,61 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    node /workspace/brava/agents/treasury/brava-treasury.mjs mandate next --state /workspace/brava/interview.json
    ```
 
-4. If `done` is false: send the Treasury Lead a short read-back of what you heard, then exactly
-   the `questions` the tool returned, in its order, each with its `explanation`. Ask nothing
-   else. Go back to step 2 with the answers.
-5. If `done` is true: make the first version as a draft (recipe "Save a draft") with a changes
-   file that has `"interview": "/workspace/brava/interview.json"` and no `set` (the client's name
-   comes from the interview).
+4. If `done` is false: send the Treasury Lead a short read-back of what you heard, then ONE
+   question: the first of the `questions` the tool returned, with its `explanation`. Ask one
+   question at a time and nothing else. Go back to step 2 with the answer.
+
+   To show the client some starting points, print the example profiles:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs mandate profiles
+   ```
+
+   Show each profile as an example, with the notice the tool printed, word for word. They are
+   examples, never advice. The client picks one, changes it, or answers in their own words. Record
+   each profile value the client accepts in the field of the same id, never in `riskRules`.
+
+   Always offer the risk preset when the interview reaches the `riskRules` question. Print it:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs risk preset --name balanced
+   ```
+
+   The `riskRules` answer comes only from this preset: record the printed `value` as the answer
+   to `riskRules`, with the client's words, in `interview.json`. Never type a number yourself and
+   never put a profile's values there. The client may change any number of the preset: record
+   their value in `riskRules`. Say the numbers are placeholders until Brava approves them; the
+   read-back says so too. If the client declines risk grading, record `riskRules` as skipped.
+   Then go back to step 3: the tool picks the next question (it asks `maxHighPct` and
+   `minLowPct` only when risk rules are set).
+5. If `done` is true: make the first version as a draft (recipe "Save a draft", steps 1 to 3)
+   with a changes file that has `"interview": "/workspace/brava/interview.json"` and no `set`
+   (the client's name comes from the interview). Do not send it to the Treasury Lead yet.
+
+   Before you ask the client to confirm, check that the draft's limits can place the whole
+   treasury with today's pools:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs mandate check --mandate /workspace/brava/mandate-versions/v<N>.json --markets /workspace/brava/in/<day>/markets.json
+   ```
+
+   Go on only when `valid` is true and `feasibility.placed` is true.
+   - If the answer has `"ok": false` (for example the day's `markets.json` is missing or cannot
+     be read), ask the Yield Analyst for the day's saved brava_markets answer, then run the check
+     again. Do not ask for the confirmation without a check that placed the treasury.
+   - If `valid` is false, send the Treasury Lead the `problems` as they came, and stop.
+   - If `placed` is false, tell the Treasury Lead each entry of `blocking`, as the tool gave it:
+     the limit (`field`), its value now (`value`) and the value that would work (`wouldWork`).
+     When `key` is null, the limit is a per-network or per-coin map: `value` is its largest
+     limit, and `wouldWork` is one value that replaces the limit of every network or coin listed
+     in that map, not only the largest one. Say so. If `blocking` is empty, say that no single
+     limit changed alone lets the treasury be placed, so more than one limit must change. Ask the
+     client what to change, record their answer in `interview.json` and go back to step 3: the
+     new draft is checked again. Do not ask for the confirmation yet.
+
+   Then send the draft to the Treasury Lead (recipe "Save a draft", step 4). The client confirms
+   every value: ask the client to confirm every value, one by one if they want. A value the client
+   did not confirm is not saved.
 
 ## Recipe: a change or a restore
 
@@ -86,6 +135,8 @@ saved only after "confirm".
 
 4. Send the Treasury Lead the full `text`, unchanged, the version `<N>` and the path `<changes>`,
    and say it is a draft that needs the client's "confirm". Never a summary.
+   Add one line: what this version now allows that version 1 did not, next to the client's
+   original words from the interview. If it allows nothing more, say so in that line.
 
 ## Recipe: confirm
 
@@ -114,7 +165,17 @@ Runs after the Yield Analyst's daily data routine. Read only.
 
 1. If `/workspace/brava/in/<day>/snapshot.json` is missing, tell the Treasury Lead "the day's
    snapshot is missing" and stop.
-2. Check the holdings:
+2. If the mandate has risk rules (`riskRules` is not empty in `/workspace/brava/mandate.json`),
+   grade the day's pools first. With risk rules, if `/workspace/brava/in/<day>/markets.json` is missing, tell the
+   Treasury Lead "the day's markets are missing" and stop. Check the holdings. If the mandate
+   has risk rules:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs grade --mandate /workspace/brava/mandate.json --markets /workspace/brava/in/<day>/markets.json --now <now> --out /workspace/brava/in/<day>/grades.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs comply --mandate /workspace/brava/mandate.json --snapshot /workspace/brava/in/<day>/snapshot.json --grades /workspace/brava/in/<day>/grades.json
+   ```
+
+   Otherwise:
 
    ```sh
    node /workspace/brava/agents/treasury/brava-treasury.mjs comply --mandate /workspace/brava/mandate.json --snapshot /workspace/brava/in/<day>/snapshot.json
@@ -130,6 +191,13 @@ exactly that folder:
 
 ```sh
 node /workspace/brava/agents/treasury/brava-treasury.mjs policy-check --mandate /workspace/brava/mandate.json --snapshot <review>/snapshot.json --proposal <review>/decision.json
+```
+
+When the mandate has risk rules, add `--grades <review>/grades.json` (the Yield Analyst made it in
+the review folder):
+
+```sh
+node /workspace/brava/agents/treasury/brava-treasury.mjs policy-check --mandate /workspace/brava/mandate.json --snapshot <review>/snapshot.json --proposal <review>/decision.json --grades <review>/grades.json
 ```
 
 Send the Treasury Lead the review folder, the `version` of `/workspace/brava/mandate.json` you
