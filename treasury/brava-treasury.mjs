@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:f2f070233dbfb7fd29994f192688def950990c4d56719a593379bb042b182229
+// brava-treasury 0.2.1. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:635f0c9e0b74638e45350fb4751748a682a0c17c656fdbf986c5eac6598fd4fd
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -5124,7 +5124,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.0";
+var VERSION = "0.2.1";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {

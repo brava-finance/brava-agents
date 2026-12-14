@@ -1,18 +1,18 @@
 {
   "schema": "treasury-manifest.v1",
-  "tag": "treasury-v0.2.0",
+  "tag": "treasury-v0.2.1",
   "files": [
     {
       "path": "treasury.md",
-      "sha256": "4f6730ceb824a4b57ce32ab1468904f0e42c4010aaecb20b06e4d8fdefac5145"
+      "sha256": "db37a5ecb14a7be222b88ba86601d083e55b24d03a29b8e9c7912cfbbcd12978"
     },
     {
       "path": "treasury/UPDATE.md",
-      "sha256": "c47e0af374702683d6cbe7a6bbf9036ff09f2cd3427be0c8c9561899c249b5d8"
+      "sha256": "b1bb75c7ebc54e777a3ecf84150818d30fcd39474ffb87bd16ff02a6ea1a1e71"
     },
     {
       "path": "treasury/brava-treasury.mjs",
-      "sha256": "c6bce3409c800fd844ef6ff2c6bbe34cec12a46797d29860baca1b7962a65d79"
+      "sha256": "0b858b9a421ccb86ffcb456a2b6038692ac76239b8997c72cdf9281296fa91d9"
     },
     {
       "path": "treasury/skills/allocator/SKILL.md",
