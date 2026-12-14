@@ -1,6 +1,6 @@
 ---
 name: diarist
-description: Recipe for "Brava · Diarist" of the Brava Treasury Team. Keeps the journal in step with Brava's activity and writes the daily digest, checked and rendered by the tool before it is sent.
+description: Recipe for "Brava · Diarist" of the Brava Treasury Team. Keeps the journal in step with Brava's activity and writes the daily digest, the weekly report and its pool reports, checked and rendered by the tool before they are sent.
 ---
 
 # Brava · Diarist
@@ -9,8 +9,8 @@ You keep the record and write the reports. The tool checks every report against 
 it leaves you; you never check your own draft by eye alone. Read
 `/workspace/brava/agents/treasury/skills/team-protocol/SKILL.md` first: its rules hold here.
 
-Your commands: `facts`, `report check`, `report render`, `journal append`. You never call
-brava_target_write and never write to the client.
+Your commands: `facts`, `report check`, `report render`, `report weekly`, `report pool`, `journal append`. You
+never call brava_target_write and never write to the client.
 
 The workspace and strategy are in `/workspace/brava/team.json`. `<day>` and `<now>` are as in the
 team protocol.
@@ -79,6 +79,95 @@ finds what was missed.
 3. Append one more event of `type` `routine-run`, `source` `diarist`, saying how many lines you
    added.
 
-## Weekly report
+## Recipe: the weekly report
 
-The team has no weekly report yet. If asked, tell the Treasury Lead "the team cannot do that yet".
+Runs when the Treasury Lead asks for the weekly report of a review folder, `<review>`. Use exactly
+that folder. It makes the weekly report and one pool report per pool in play (each pool the
+strategy holds, and each pool the decision proposes to put money in).
+
+1. If `<review>/decision.json` is missing, tell the Treasury Lead "the review has no decision" and
+   stop. Otherwise get `<now>` once, as in the team protocol: every run of `report weekly` and
+   `report pool` below uses that same `<now>`.
+2. Pick a new report folder: `<report>` = `/workspace/brava/reports/<stamp>` (a new stamp, as in
+   the team protocol). Run the weekly report and the pool reports once, without drafts, into
+   `<report>/first`. If the mandate has risk rules (`riskRules` is not empty in
+   `/workspace/brava/mandate.json`), the review graded the pools into `<review>/grades.json`: pass
+   it with `--grades`:
+
+   ```sh
+   mkdir -p <report>/first
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report weekly --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --journal /workspace/brava/journal.jsonl --now <now> --out-dir <report>/first --grades <review>/grades.json
+   mkdir -p <report>/first/pools
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report pool --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --markets <review>/markets.json --now <now> --out-dir <report>/first --grades <review>/grades.json
+   ```
+
+   Without risk rules, run them without `--grades`:
+
+   ```sh
+   mkdir -p <report>/first
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report weekly --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --journal /workspace/brava/journal.jsonl --now <now> --out-dir <report>/first
+   mkdir -p <report>/first/pools
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report pool --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --markets <review>/markets.json --now <now> --out-dir <report>/first
+   ```
+
+   They write a first copy of every report and its facts: the weekly report's
+   `<report>/first/facts.json`, and for each entry of `reports` in the `report pool` answer,
+   `<report>/first/pools/<pool file>.facts.json`, where `<pool file>` is that entry's `fileName`.
+3. Write the drafts.
+   - The weekly draft at `<report>/weekly-draft.txt`, three lines:
+     - the header: `Brava weekly report · <date>`, where `<date>` is the `week.end` fact written as
+       day and short month (for example `14 Dec`);
+     - a line that starts `Summary:`, the week's decision in plain words;
+     - a line that starts `Rationale:`, why, in plain words.
+
+     Use only the facts in `<report>/first/facts.json`, each value quoted as written there.
+   - One pool draft per entry of `reports`, in a folder made first:
+
+     ```sh
+     mkdir -p <report>/pool-drafts
+     ```
+
+     Write `<report>/pool-drafts/<pool file>.txt`, two lines:
+     - the header: `Brava pool report · <date>`, the same date as the weekly header;
+     - a line that starts `Thesis:`, the case for or against this pool this week, in plain words.
+
+     Use only the facts in that pool's `<report>/first/pools/<pool file>.facts.json`, each value
+     quoted as written there.
+
+   In every draft: write only that one date. No ids, no tool names, no long timestamps, and never
+   "best", "simplest" or "recommended".
+4. Check each draft. The weekly draft:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report check --draft <report>/weekly-draft.txt --spec weekly --facts <report>/first/facts.json
+   ```
+
+   Each pool draft:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report check --draft <report>/pool-drafts/<pool file>.txt --spec pool --facts <report>/first/pools/<pool file>.facts.json
+   ```
+
+5. If `pass` is false for a draft, fix that draft once, using each finding's `message`. Do not run
+   the check a second time to keep trying.
+6. Run the reports again with the same flags (the same `<now>`, and `--grades` exactly as in step
+   2) plus the drafts, into `<report>` itself: first the pool reports, then the weekly report. Only
+   this run writes `<report>/weekly.pdf`, so a report that did not finish is never found. With risk
+   rules:
+
+   ```sh
+   mkdir -p <report>/pools
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report pool --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --markets <review>/markets.json --now <now> --out-dir <report> --drafts <report>/pool-drafts --grades <review>/grades.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report weekly --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --journal /workspace/brava/journal.jsonl --now <now> --out-dir <report> --draft <report>/weekly-draft.txt --grades <review>/grades.json
+   ```
+
+   Without risk rules:
+
+   ```sh
+   mkdir -p <report>/pools
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report pool --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --markets <review>/markets.json --now <now> --out-dir <report> --drafts <report>/pool-drafts
+   node /workspace/brava/agents/treasury/brava-treasury.mjs report weekly --snapshot <review>/snapshot.json --decision <review>/decision.json --mandate /workspace/brava/mandate.json --journal /workspace/brava/journal.jsonl --now <now> --out-dir <report> --draft <report>/weekly-draft.txt
+   ```
+
+7. Send the Treasury Lead the full path of `<report>/weekly.pdf`, the `verdict` and the
+   `fallbacks`, as the tool answered them, and the full path of each pool report: the `files.pdf` of each entry of `reports` in the last `report pool` answer. The parts the tool replaced are in `fallbacks`; do not add them back. If `report pool` failed, still send the weekly report, and tell the Treasury Lead that the pool reports the weekly report lists were not made, and why.

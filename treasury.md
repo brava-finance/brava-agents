@@ -1,4 +1,4 @@
-# Brava Treasury Team: install message v0.3 (treasury-v0.1.2)
+# Brava Treasury Team: install message v0.4 (treasury-v0.2.0)
 
 Paste this whole message into your main Grok Bot.
 
@@ -20,24 +20,57 @@ exists: keep what works, fix only what is missing or broken, and say "already do
 - Every policy change, including the first version and any restore, is shown to me in full and saved only after I reply "confirm".
 - Do not continue until `team status` answers `"ready": true`.
 
+## Step 0: clear a team from the first test
+
+Brava's first treasury test, before the `brava-treasury` tool, left a team that this install does
+not update: its bots hold older rules and its routines and files have older shapes. It is there when
+`/workspace/brava/agents` does not exist and at least one of these does: the file
+`/workspace/brava/config.json`, the file `/workspace/brava/mandate.json`, or a bot named
+"Brava · Treasury Lead". If it is not there, say "no team from the first test" and go to step 1.
+
+If it is there, tell me in one short message: you found a treasury team from Brava's first test;
+it must be cleared before the new team is installed; its files are kept in a backup folder, not
+deleted; its policy is not carried over automatically, but it stays in that folder
+(`mandate.json`) and the Treasury Lead will ask me for it again, so I can give the same values.
+Ask me to reply "clear" and WAIT. Any other answer: STOP, and tell me nothing was changed.
+
+On "clear":
+
+1. Move the old files aside; never delete them:
+
+   ```sh
+   mv /workspace/brava "/workspace/brava-first-test-$(date -u +%Y%m%dT%H%M%SZ)"
+   ```
+
+   Tell me the backup folder's name.
+2. Delete each of these routines that exists: "Brava daily digest", "Brava daily compliance",
+   "Brava journal check", "Brava weekly review".
+3. Delete each of these bots that exists: "Brava · Treasury Lead", "Brava · Policy Officer",
+   "Brava · Yield Analyst", "Brava · Allocator", "Brava · Diarist".
+4. Remove from your own memory the rule about "Brava · Treasury Lead"; step 5 saves the new one.
+5. If you could not delete a routine or a bot, list the ones left and tell me: "Please delete these
+   in Grok, then reply done." WAIT for "done", then check again. If one is still there, STOP.
+
+Then go to step 1.
+
 ## Step 1: check the computer
 
 Run `node --version` on your computer and tell me the result in one line. If Node is missing,
 STOP. Step 2 checks that the version is new enough.
 
-## Step 2: get the team's files (pinned to treasury-v0.1.2)
+## Step 2: get the team's files (pinned to treasury-v0.2.0)
 
 Everything lives in `/workspace/brava`, never in `/tmp`.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`.
-   - It prints `treasury-v0.1.2`: already done.
+   - It prints `treasury-v0.2.0`: already done.
    - It prints anything else: STOP. Tell me what it printed and that this install message is
-     pinned to `treasury-v0.1.2`. To update an existing team, use https://github.com/brava-finance/brava-agents/blob/treasury-v0.1.2/treasury/UPDATE.md instead.
+     pinned to `treasury-v0.2.0`. To update an existing team, use https://github.com/brava-finance/brava-agents/blob/treasury-v0.2.0/treasury/UPDATE.md instead.
 2. Otherwise:
 
    ```sh
    mkdir -p /workspace/brava
-   git clone --depth 1 --branch treasury-v0.1.2 https://github.com/brava-finance/brava-agents /workspace/brava/agents
+   git clone --depth 1 --branch treasury-v0.2.0 https://github.com/brava-finance/brava-agents /workspace/brava/agents
    ```
 
 3. Check the tool runs on this computer:
@@ -67,12 +100,16 @@ Otherwise:
 2. Call brava_account with depth 3 for that workspace (depth 3 is the one that lists each
    strategy's pools) and list its strategies, each with its name, its value in USD and its pools,
    as Brava returned them. If a name looks automatic (like
-   "Strategy 61" or "Untitled strategy"), say so. Ask me which ONE strategy, and WAIT for my
-   answer.
+   "Strategy 61" or "Untitled strategy"), say so. Ask me which strategy to start from: a funded one (one that already
+   holds money) or a new one. WAIT for my answer. If I want to put money in first, give me the
+   `addFundsUrl` from brava_account as a link. If I choose a new one, ask me its name, WAIT for
+   my answer, then call brava_account_manage with `{"action": "strategy_create", "workspaceId":
+   "<workspace id>", "name": "<the name I gave>"}` and use the `strategyId` and `name` of the
+   `strategy` it returns. It moves no money. If it fails, STOP and tell me what you saw.
 3. Write `/workspace/brava/team.json`:
 
    ```json
-   {"schema": "team.v1", "tag": "treasury-v0.1.2", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
+   {"schema": "team.v1", "tag": "treasury-v0.2.0", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
    ```
 
 ## Step 5: remember one rule for yourself
@@ -127,4 +164,6 @@ If you cannot create bots at all, STOP and tell me in one line.
 
 Tell me: "The team is installed. Open 'Brava · Treasury Lead' and say start." Your part ends here.
 The Treasury Lead then writes the policy with me, runs the first review, asks my time zone, creates
-the routines and sends me a setup report, as its skill says.
+the routines and sends me a setup report, as its skill says. After each Monday review, the
+Treasury Lead also tells me where the weekly report file is (a PDF on the team's computer), where
+each pool report is (one PDF per pool in play, up to eight, next to it; any more pools are named in the weekly report), and how to open or download them in Grok.
