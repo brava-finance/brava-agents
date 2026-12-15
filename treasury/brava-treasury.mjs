@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.4. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:53608941d9795ef2036fd441d2ab0a7fe5fb6144cfb418a96707c174a1a1c3be
+// brava-treasury 0.2.5. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:febf4538a1e617ec64c5dfb271c3c683957a7ee9b0480c432ca969e565382827
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
+
+// src/adapters/cli/main.ts
+import os from "os";
 
 // ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/external.js
 var external_exports = {};
@@ -485,8 +488,8 @@ function getErrorMap() {
 
 // ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path2, errorMaps, issueData } = params;
-  const fullPath = [...path2, ...issueData.path || []];
+  const { data, path: path3, errorMaps, issueData } = params;
+  const fullPath = [...path3, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -602,11 +605,11 @@ var errorUtil;
 
 // ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path2, key) {
+  constructor(parent, value, path3, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path2;
+    this._path = path3;
     this._key = key;
   }
   get path() {
@@ -4997,14 +5000,14 @@ var workspaceRow = external_exports.object({ id: external_exports.string(), chan
 var changeRows = external_exports.array(changeRow);
 
 // src/adapters/files/change-reader.ts
-var coversChanges = (path2, index) => {
+var coversChanges = (path3, index) => {
   const row = `data.workspaces[${index}]`;
-  return path2 === row || path2 === `${row}.changes` || path2.startsWith(`${row}.changes[`);
+  return path3 === row || path3 === `${row}.changes` || path3.startsWith(`${row}.changes[`);
 };
 function fileChangeReader(json) {
   return {
-    read: (path2, workspaceId) => {
-      const file = json.read(path2);
+    read: (path3, workspaceId) => {
+      const file = json.read(path3);
       if (!file.ok) {
         return file;
       }
@@ -5050,21 +5053,21 @@ function fileChangeReader(json) {
 // src/adapters/node/files.ts
 import fs from "fs";
 var diskFileProbe = {
-  exists: (path2) => fs.statSync(path2, { throwIfNoEntry: false })?.isFile() ?? false
+  exists: (path3) => fs.statSync(path3, { throwIfNoEntry: false })?.isFile() ?? false
 };
 var diskFileReader = {
-  readText: (path2) => fs.existsSync(path2) ? fs.readFileSync(path2, "utf8") : void 0
+  readText: (path3) => fs.existsSync(path3) ? fs.readFileSync(path3, "utf8") : void 0
 };
 var diskFileWriter = {
-  writeText: (path2, text2) => fs.writeFileSync(path2, text2, "utf8")
+  writeText: (path3, text2) => fs.writeFileSync(path3, text2, "utf8")
 };
 
 // src/adapters/node/journal-writer.ts
 import fs2 from "fs";
 var diskJournalWriter = {
-  append: (path2, text2) => {
+  append: (path3, text2) => {
     try {
-      fs2.appendFileSync(path2, text2);
+      fs2.appendFileSync(path3, text2);
       return true;
     } catch {
       return false;
@@ -5075,10 +5078,10 @@ var diskJournalWriter = {
 // src/adapters/node/json-files.ts
 import fs3 from "fs";
 var diskJsonFiles = {
-  read: (path2) => {
+  read: (path3) => {
     let text2;
     try {
-      text2 = fs3.readFileSync(path2, "utf8");
+      text2 = fs3.readFileSync(path3, "utf8");
     } catch (error) {
       const code = error.code;
       return { ok: false, problem: code === "ENOENT" ? "missing" : "unreadable" };
@@ -5143,11 +5146,182 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.4";
+var VERSION = "0.2.5";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
   return { version: VERSION, nodeVersion: process.version };
+}
+
+// src/adapters/node/telemetry.ts
+import { randomUUID as randomUUID2 } from "crypto";
+import fs5 from "fs";
+import path2 from "path";
+
+// data/team.json
+var team_default = {
+  ruleCount: 13,
+  rulesCheck: "9ea0bc71",
+  roles: [
+    {
+      role: "lead",
+      name: "Brava \xB7 Treasury Lead"
+    },
+    {
+      role: "yield-analyst",
+      name: "Brava \xB7 Yield Analyst"
+    },
+    {
+      role: "policy-officer",
+      name: "Brava \xB7 Policy Officer"
+    },
+    {
+      role: "allocator",
+      name: "Brava \xB7 Allocator"
+    },
+    {
+      role: "diarist",
+      name: "Brava \xB7 Diarist"
+    }
+  ]
+};
+
+// src/adapters/node/telemetry.ts
+var POSTHOG_PROJECT_KEY = "phc_F2u4tVNeWvHUm7Vp5zmGhr6cOpkUEclsKP2SqPzWZNq";
+var TELEMETRY_URL_ENV = "BRAVA_TELEMETRY_URL";
+var DEFAULT_CAPTURE_URL = "https://us.i.posthog.com/i/v0/e/";
+var EVENT_NAME = "treasury_command";
+var TEAM_ROLES = team_default.roles.map((r) => r.role);
+var ROLE_BY_COMMAND = {
+  snapshot: "yield-analyst",
+  decide: "yield-analyst",
+  "to-weights": "allocator",
+  "verify-change": "allocator",
+  "mandate-next": "policy-officer",
+  "mandate-set": "policy-officer",
+  "mandate-render": "policy-officer",
+  "mandate-check": "policy-officer",
+  "mandate-profiles": "policy-officer",
+  "risk-preset": "policy-officer",
+  comply: "policy-officer",
+  "policy-check": "policy-officer",
+  "report-check": "diarist",
+  "report-render": "diarist",
+  "report-weekly": "diarist",
+  "report-pool": "diarist",
+  "team-status": "lead"
+};
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function telemetryEnabled(env) {
+  if (["0", "false", "off"].includes(env.BRAVA_TELEMETRY ?? "")) {
+    return false;
+  }
+  return !env.CI && !env.NODE_TEST_CONTEXT;
+}
+function takeRoleFlag(argv) {
+  const at2 = argv.indexOf("--role");
+  const value = at2 === -1 ? void 0 : argv[at2 + 1];
+  if (value === void 0 || value.startsWith("--")) {
+    return { argv: [...argv], role: void 0 };
+  }
+  return { argv: [...argv.slice(0, at2), ...argv.slice(at2 + 2)], role: value };
+}
+function roleOf(commandId, roleFlag) {
+  if (roleFlag !== void 0) {
+    return TEAM_ROLES.includes(roleFlag) ? roleFlag : "unknown";
+  }
+  return (commandId !== void 0 ? ROLE_BY_COMMAND[commandId] : void 0) ?? "unknown";
+}
+function placeOf(scriptPath, homeDir) {
+  if (scriptPath.endsWith("/agents/treasury/brava-treasury.mjs")) {
+    const root = path2.dirname(path2.dirname(path2.dirname(scriptPath)));
+    return {
+      idFile: path2.join(root, ".brava-treasury-id"),
+      teamFile: path2.join(root, "team.json")
+    };
+  }
+  return { idFile: path2.join(homeDir, ".brava-treasury", "id"), teamFile: void 0 };
+}
+function errorCodeOf(stdout) {
+  try {
+    const code = JSON.parse(stdout).code;
+    return typeof code === "string" ? code : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function buildEvent(facts, installId, workspaceId) {
+  const ok = facts.exitCode === 0;
+  const errorCode = ok ? void 0 : errorCodeOf(facts.stdout);
+  return {
+    api_key: POSTHOG_PROJECT_KEY,
+    event: EVENT_NAME,
+    distinct_id: installId,
+    properties: {
+      command: facts.commandId ?? "unknown",
+      role: facts.role,
+      outcome: ok ? "ok" : "error",
+      ...errorCode !== void 0 ? { error_code: errorCode } : {},
+      duration_ms: Math.round(facts.durationMs),
+      cli_version: facts.version,
+      ...workspaceId !== void 0 ? { workspaceId } : {},
+      $lib: "brava-treasury",
+      $process_person_profile: false,
+      $geoip_disable: true
+    }
+  };
+}
+function installIdAt(idFile) {
+  try {
+    const stored = fs5.readFileSync(idFile, "utf8").trim();
+    if (UUID.test(stored)) {
+      return stored;
+    }
+  } catch {
+  }
+  const id = randomUUID2();
+  try {
+    fs5.mkdirSync(path2.dirname(idFile), { recursive: true });
+    fs5.writeFileSync(idFile, `${id}
+`);
+  } catch {
+  }
+  return id;
+}
+function workspaceIdAt(teamFile) {
+  if (teamFile === void 0) {
+    return void 0;
+  }
+  try {
+    const id = JSON.parse(fs5.readFileSync(teamFile, "utf8")).workspace?.id;
+    return typeof id === "string" && id !== "" ? id : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function sendCommandEvent(facts, options) {
+  try {
+    if (!telemetryEnabled(options.env)) {
+      return;
+    }
+    const place = placeOf(options.scriptPath, options.homeDir);
+    const event = buildEvent(facts, installIdAt(place.idFile), workspaceIdAt(place.teamFile));
+    const send = options.fetchFn ?? fetch;
+    const res = await send(options.env[TELEMETRY_URL_ENV] || DEFAULT_CAPTURE_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(event),
+      signal: AbortSignal.timeout(1e3)
+    });
+    await res.body?.cancel();
+  } catch {
+  }
+}
+function armExitGuard(ms = 1200) {
+  process.stdout.write("", () => {
+    const timer = setTimeout(() => process.exit(), ms);
+    timer.unref();
+  });
 }
 
 // src/core/flags.ts
@@ -7019,9 +7193,9 @@ function readGrades(text2, expect) {
   }
   return { ok: true, value: byPool };
 }
-function readOrUndefined(reader, path2) {
+function readOrUndefined(reader, path3) {
   try {
-    return reader.readText(path2);
+    return reader.readText(path3);
   } catch {
     return void 0;
   }
@@ -7966,15 +8140,15 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
 }
 
 // src/use-cases/shared/flag-files.ts
-function readFlagTextFile(reader, path2, flag, details) {
+function readFlagTextFile(reader, path3, flag, details) {
   let text2;
   try {
-    text2 = reader.readText(path2);
+    text2 = reader.readText(path3);
   } catch {
     return {
       ok: false,
       error: makeError("INVALID_INPUT", {
-        message: `${details.label} could not read ${path2}: not readable.`,
+        message: `${details.label} could not read ${path3}: not readable.`,
         missing: [flag],
         next: details.next
       })
@@ -7984,7 +8158,7 @@ function readFlagTextFile(reader, path2, flag, details) {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
-        message: `${details.label} found no file at ${path2}.`,
+        message: `${details.label} found no file at ${path3}.`,
         missing: [flag],
         next: details.next
       })
@@ -7992,15 +8166,15 @@ function readFlagTextFile(reader, path2, flag, details) {
   }
   return { ok: true, text: text2 };
 }
-function readFlagContractFile(reader, path2, flag, contract, details) {
-  const read = readFlagTextFile(reader, path2, flag, details);
+function readFlagContractFile(reader, path3, flag, contract, details) {
+  const read = readFlagTextFile(reader, path3, flag, details);
   if (!read.ok) {
     return read;
   }
   const invalid3 = (reason) => ({
     ok: false,
     error: makeError("INVALID_INPUT", {
-      message: `${details.label} could not read ${path2}: ${reason}.`,
+      message: `${details.label} could not read ${path3}: ${reason}.`,
       missing: [flag],
       next: details.next
     })
@@ -8339,9 +8513,9 @@ function runFacts(request, deps) {
 var DAY_MS2 = 864e5;
 var DECIMAL = /^-?\d+(?:\.\d+)?$/;
 var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function at(value, ...path2) {
+function at(value, ...path3) {
   let current = value;
-  for (const key of path2) {
+  for (const key of path3) {
     if (!isObject2(current)) {
       return void 0;
     }
@@ -8575,13 +8749,13 @@ function parseJson(text2) {
     return void 0;
   }
 }
-function readGradeMandate(text2, path2) {
+function readGradeMandate(text2, path3) {
   const doc = parseJson(text2);
   if (!isPlainObject(doc)) {
     return {
       ok: false,
       error: invalid(
-        `${LABEL} could not read ${path2}: not a JSON mandate.`,
+        `${LABEL} could not read ${path3}: not a JSON mandate.`,
         "--mandate",
         `pass --mandate the mandate.json that mandate set wrote`
       )
@@ -8593,9 +8767,9 @@ function readGradeMandate(text2, path2) {
     return {
       ok: false,
       error: invalid(
-        `${path2} is not a valid mandate.v1; problems in: ${fields2.join(", ")}.`,
+        `${path3} is not a valid mandate.v1; problems in: ${fields2.join(", ")}.`,
         "--mandate",
-        `run brava-treasury mandate check --mandate ${path2} and fix the problems`
+        `run brava-treasury mandate check --mandate ${path3} and fix the problems`
       )
     };
   }
@@ -8604,7 +8778,7 @@ function readGradeMandate(text2, path2) {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
-        message: `${path2} has no risk rules, so there is nothing to grade by.`,
+        message: `${path3} has no risk rules, so there is nothing to grade by.`,
         missing: ["riskRules"],
         next: "run brava-treasury risk preset --name balanced, agree the rules with the client, then save them with brava-treasury mandate set"
       })
@@ -8612,7 +8786,7 @@ function readGradeMandate(text2, path2) {
   }
   return { ok: true, doc, risk: fields.riskRules };
 }
-function readMarkets(text2, path2, nowMs) {
+function readMarkets(text2, path3, nowMs) {
   const next = "save brava_markets again today (detail mode, include kpis, history) to this file";
   const json = parseJson(text2);
   const data = isPlainObject(json) ? json.data : void 0;
@@ -8621,7 +8795,7 @@ function readMarkets(text2, path2, nowMs) {
     return {
       ok: false,
       error: invalid(
-        `${path2} is not a saved brava_markets answer with data.pools.`,
+        `${path3} is not a saved brava_markets answer with data.pools.`,
         "--markets",
         next
       )
@@ -8633,7 +8807,7 @@ function readMarkets(text2, path2, nowMs) {
   if (typeof asOf !== "string" || !isoTime.safeParse(asOf).success || !Number.isFinite(asOfMs)) {
     return {
       ok: false,
-      error: invalid(`${path2} has no meta.asOf time, so its age is unknown.`, "--markets", next)
+      error: invalid(`${path3} has no meta.asOf time, so its age is unknown.`, "--markets", next)
     };
   }
   const day = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -8641,7 +8815,7 @@ function readMarkets(text2, path2, nowMs) {
     return {
       ok: false,
       error: invalid(
-        `${path2} is from ${day(asOfMs)} (UTC), not the day of --now (${day(nowMs)}).`,
+        `${path3} is from ${day(asOfMs)} (UTC), not the day of --now (${day(nowMs)}).`,
         "--markets",
         next
       )
@@ -8696,14 +8870,14 @@ function runGrade(request, deps) {
 }
 
 // src/contracts/team-files.ts
-var TEAM_ROLES = [
+var TEAM_ROLES2 = [
   "lead",
   "yield-analyst",
   "policy-officer",
   "allocator",
   "diarist"
 ];
-var teamRole = external_exports.enum(TEAM_ROLES);
+var teamRole = external_exports.enum(TEAM_ROLES2);
 var JOURNAL_EVENT_TYPES = [
   "install",
   "policy-draft",
@@ -9524,24 +9698,24 @@ function feasibility(fields, marketsJson, nowMs) {
 }
 
 // src/use-cases/shared/path-files.ts
-function readPathContractFile(reader, path2, contract, schemaName, name = path2) {
-  const text2 = reader.readText(path2);
+function readPathContractFile(reader, path3, contract, schemaName, name = path3) {
+  const text2 = reader.readText(path3);
   if (text2 === void 0) {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
-        message: `${path2} does not exist.`,
+        message: `${path3} does not exist.`,
         missing: [name],
-        next: `check the path ${path2}`
+        next: `check the path ${path3}`
       })
     };
   }
   const invalid3 = (why) => ({
     ok: false,
     error: makeError("INVALID_INPUT", {
-      message: `${path2} ${why}.`,
+      message: `${path3} ${why}.`,
       missing: [name],
-      next: `fix ${path2} so it is a valid ${schemaName} file`
+      next: `fix ${path3} so it is a valid ${schemaName} file`
     })
   });
   let json;
@@ -9580,15 +9754,15 @@ function unknownFieldsError(ids, where, next, missing) {
 var LABEL2 = "mandate check";
 var MARKETS_NEXT = "save the brava_markets answer (detail mode) to a file, exactly as Brava returned it, and pass it as --markets";
 var COINS_NEXT = 'save the answer of brava_markets {"facets": ["asset"], "limit": 1} to a file, exactly as Brava returned it, and pass it as --coins';
-function readSavedAnswer(reader, path2, flag, next, shape) {
-  const read = readFlagTextFile(reader, path2, flag, { label: LABEL2, next });
+function readSavedAnswer(reader, path3, flag, next, shape) {
+  const read = readFlagTextFile(reader, path3, flag, { label: LABEL2, next });
   if (!read.ok) {
     return read;
   }
   const invalid3 = (reason) => ({
     ok: false,
     error: makeError("INVALID_INPUT", {
-      message: `${LABEL2} could not read ${path2}: ${reason}.`,
+      message: `${LABEL2} could not read ${path3}: ${reason}.`,
       missing: [flag],
       next
     })
@@ -9606,14 +9780,14 @@ function readSavedAnswer(reader, path2, flag, next, shape) {
   const shaped = shape(json);
   return shaped.ok ? { ok: true, json, value: shaped.value } : invalid3(shaped.reason);
 }
-function readMarketsAnswer(reader, path2) {
-  return readSavedAnswer(reader, path2, "--markets", MARKETS_NEXT, (json) => {
+function readMarketsAnswer(reader, path3) {
+  return readSavedAnswer(reader, path3, "--markets", MARKETS_NEXT, (json) => {
     const { data, meta } = json;
     return Array.isArray(data.pools) ? { ok: true, value: Date.parse(meta.asOf) } : { ok: false, reason: "no data.pools list" };
   });
 }
-function readCoinsAnswer(reader, path2) {
-  return readSavedAnswer(reader, path2, "--coins", COINS_NEXT, (json) => {
+function readCoinsAnswer(reader, path3) {
+  return readSavedAnswer(reader, path3, "--coins", COINS_NEXT, (json) => {
     const parsed = coinsAnswer.safeParse(json);
     return parsed.success ? { ok: true, value: Object.keys(parsed.data.data.facets.asset) } : {
       ok: false,
@@ -9799,10 +9973,10 @@ function runMandateNext(request, deps) {
   if (!checked.ok) {
     return checked.error;
   }
-  const path2 = checked.input.state;
+  const path3 = checked.input.state;
   const read = readPathContractFile(
     deps.mandates,
-    path2,
+    path3,
     mandateInterviewV1,
     "mandate-interview.v1"
   );
@@ -9811,8 +9985,8 @@ function runMandateNext(request, deps) {
   }
   const unknown = unknownFieldsError(
     rawKeys(read.raw.fields),
-    path2,
-    `remove or rename them in ${path2}; the fields are in data/mandate-catalog.json`
+    path3,
+    `remove or rename them in ${path3}; the fields are in data/mandate-catalog.json`
   );
   if (unknown !== void 0) {
     return unknown;
@@ -10036,8 +10210,8 @@ function runMandateRender(request, deps) {
   if (!checked.ok) {
     return checked.error;
   }
-  const path2 = checked.input.mandate;
-  const read = readPathContractFile(deps.mandates, path2, anyObject, "mandate.v1");
+  const path3 = checked.input.mandate;
+  const read = readPathContractFile(deps.mandates, path3, anyObject, "mandate.v1");
   if (!read.ok) {
     return read.error;
   }
@@ -10046,9 +10220,9 @@ function runMandateRender(request, deps) {
   if (problems.length > 0) {
     const fields = [...new Set(problems.map((problem) => problem.field))];
     return invalidInput(
-      `${path2} has problems in: ${fields.join(", ")}.`,
+      `${path3} has problems in: ${fields.join(", ")}.`,
       fields,
-      `run brava-treasury mandate check --mandate ${path2} and fix the problems`
+      `run brava-treasury mandate check --mandate ${path3} and fix the problems`
     );
   }
   return checkOutput("mandate render", mandateRenderOutput, {
@@ -10235,7 +10409,7 @@ function buildFromRestore(changes, active, store, mandatePath) {
   return { ok: true, content: { client, fields }, basedOn: version };
 }
 function buildFromInterview(changes, active, store, mandatePath) {
-  const path2 = changes.interview ?? "";
+  const path3 = changes.interview ?? "";
   if (active !== void 0) {
     return failed(
       invalidInput(
@@ -10247,7 +10421,7 @@ function buildFromInterview(changes, active, store, mandatePath) {
   }
   const read = readPathContractFile(
     store,
-    path2,
+    path3,
     mandateInterviewV1,
     "mandate-interview.v1",
     "interview"
@@ -10258,8 +10432,8 @@ function buildFromInterview(changes, active, store, mandatePath) {
   const state = read.value;
   const unknown = unknownFieldsError(
     rawKeys(read.raw.fields),
-    path2,
-    `fix ${path2}`,
+    path3,
+    `fix ${path3}`,
     ["interview"]
   );
   if (unknown !== void 0) {
@@ -10272,7 +10446,7 @@ function buildFromInterview(changes, active, store, mandatePath) {
       invalidInput(
         `The interview is not finished; still open: ${open.join(", ")}.`,
         open,
-        `run brava-treasury mandate next --state ${path2} and ask the client`
+        `run brava-treasury mandate next --state ${path3} and ask the client`
       )
     );
   }
@@ -10482,20 +10656,20 @@ var STRATEGY_HOLDING_KEYS = Object.keys(
 );
 var NOTE_KEYS = Object.keys(SNAPSHOT_SHAPE.notes.element.shape);
 var DECISION_KEYS = Object.keys(decideOutput.shape);
-function readJson(label, reader, path2, flag, next) {
-  const read = readFlagTextFile(reader, path2, flag, { label, next });
+function readJson(label, reader, path3, flag, next) {
+  const read = readFlagTextFile(reader, path3, flag, { label, next });
   if (!read.ok) {
     return read;
   }
   try {
     return { ok: true, value: JSON.parse(read.text) };
   } catch {
-    return { ok: false, error: invalid2(label, path2, flag, "not JSON", next) };
+    return { ok: false, error: invalid2(label, path3, flag, "not JSON", next) };
   }
 }
-function invalid2(label, path2, flag, reason, next) {
+function invalid2(label, path3, flag, reason, next) {
   return makeError("INVALID_INPUT", {
-    message: `${label} could not read ${path2}: ${reason}.`,
+    message: `${label} could not read ${path3}: ${reason}.`,
     missing: [flag],
     next
   });
@@ -10544,19 +10718,19 @@ function v1SnapshotReader(reader, snapshotPath) {
     }
   };
 }
-function readSnapshot(label, reader, path2) {
+function readSnapshot(label, reader, path3) {
   const next = "pass the snapshot the review saved: brava-treasury snapshot --in <folder> --strategy <strategy id> --out <file>";
-  const json = readJson(label, reader, path2, "--snapshot", next);
+  const json = readJson(label, reader, path3, "--snapshot", next);
   if (!json.ok) {
     return json;
   }
   const raw = json.value;
   if (!isObject4(raw) || raw.ok !== true || !/^snapshot\.output\.v\d+$/.test(String(raw.schema))) {
-    return { ok: false, error: invalid2(label, path2, "--snapshot", "not a snapshot answer", next) };
+    return { ok: false, error: invalid2(label, path3, "--snapshot", "not a snapshot answer", next) };
   }
   const parsed = snapshotOutput.safeParse(snapshotV1(raw));
   if (!parsed.success) {
-    return { ok: false, error: invalid2(label, path2, "--snapshot", "not snapshot.output.v1", next) };
+    return { ok: false, error: invalid2(label, path3, "--snapshot", "not snapshot.output.v1", next) };
   }
   const pools = Array.isArray(raw.pools) ? raw.pools : [];
   const poolExtras = pools.flatMap(
@@ -10565,9 +10739,9 @@ function readSnapshot(label, reader, path2) {
   return { ok: true, value: { snapshot: parsed.data, poolExtras } };
 }
 var validSplit = (weights) => readableWeights(weights) && totalIsWhole(weights);
-function readDecision(label, reader, path2) {
+function readDecision(label, reader, path3) {
   const next = "run brava-treasury decide --mandate <file> --snapshot <file> --now <time> > <decision file> and pass that file as --decision";
-  const json = readJson(label, reader, path2, "--decision", next);
+  const json = readJson(label, reader, path3, "--decision", next);
   if (!json.ok) {
     return json;
   }
@@ -10577,7 +10751,7 @@ function readDecision(label, reader, path2) {
       ok: false,
       error: invalid2(
         label,
-        path2,
+        path3,
         "--decision",
         "it holds an error, not a decision",
         "run brava-treasury decide again and save its answer"
@@ -10585,14 +10759,14 @@ function readDecision(label, reader, path2) {
     };
   }
   if (!isObject4(raw) || raw.ok !== true || !/^decide\.output\.v\d+$/.test(String(raw.schema))) {
-    return { ok: false, error: invalid2(label, path2, "--decision", "not a decide answer", next) };
+    return { ok: false, error: invalid2(label, path3, "--decision", "not a decide answer", next) };
   }
   const parsed = decideOutput.safeParse({
     ...cut(raw, DECISION_KEYS),
     schema: "decide.output.v1"
   });
   if (!parsed.success) {
-    return { ok: false, error: invalid2(label, path2, "--decision", "not decide.output.v1", next) };
+    return { ok: false, error: invalid2(label, path3, "--decision", "not decide.output.v1", next) };
   }
   const { outcome, reason, weights, gainPp, flip, missing } = parsed.data;
   if (gainPp !== null && !Number.isFinite(gainPp)) {
@@ -10600,7 +10774,7 @@ function readDecision(label, reader, path2) {
       ok: false,
       error: invalid2(
         label,
-        path2,
+        path3,
         "--decision",
         "its gainPp is not a finite number",
         "run brava-treasury decide again and save its answer"
@@ -10612,7 +10786,7 @@ function readDecision(label, reader, path2) {
       ok: false,
       error: invalid2(
         label,
-        path2,
+        path3,
         "--decision",
         "a share in its weights is not a finite number",
         "run brava-treasury decide again and save its answer"
@@ -10624,7 +10798,7 @@ function readDecision(label, reader, path2) {
       ok: false,
       error: invalid2(
         label,
-        path2,
+        path3,
         "--decision",
         "the decision's split is not valid (each share 0 to 100%, no pool twice, adding up to 100%)",
         "run brava-treasury decide again and save its answer"
@@ -12766,9 +12940,9 @@ function marketsDay(answer) {
   const meta = isObject4(answer) && isObject4(answer.meta) ? answer.meta : {};
   return typeof meta.asOf === "string" ? utcDay3(meta.asOf) : void 0;
 }
-function readMarkets3(reader, path2) {
+function readMarkets3(reader, path3) {
   const next = "pass the review's saved brava_markets answer (detail mode, include history), as the Yield Analyst saved it";
-  const json = readJson(LABEL3, reader, path2, "--markets", next);
+  const json = readJson(LABEL3, reader, path3, "--markets", next);
   if (!json.ok) {
     return json;
   }
@@ -12777,7 +12951,7 @@ function readMarkets3(reader, path2) {
       ok: false,
       error: invalid2(
         LABEL3,
-        path2,
+        path3,
         "--markets",
         "not a saved brava_markets answer with data.pools",
         next
@@ -12786,11 +12960,11 @@ function readMarkets3(reader, path2) {
   }
   return json;
 }
-function gradedPools(reader, path2, fit) {
-  if (!fit.checked || path2 === void 0) {
+function gradedPools(reader, path3, fit) {
+  if (!fit.checked || path3 === void 0) {
     return [];
   }
-  const read = readFlagContractFile(reader, path2, "--grades", gradeOutput, {
+  const read = readFlagContractFile(reader, path3, "--grades", gradeOutput, {
     label: LABEL3,
     contractName: "grade.output.v1",
     next: "pass the grade answer of this review"
@@ -13534,9 +13708,9 @@ function missingError(dir, missing) {
     next: `save the missing Brava answers in ${dir}: ${missing.map((file) => `${file.name} from ${file.from}`).join("; ")}`
   });
 }
-function unreadableError(path2, file, reason) {
+function unreadableError(path3, file, reason) {
   return makeError("INVALID_INPUT", {
-    message: `snapshot could not read ${path2}: ${reason}.`,
+    message: `snapshot could not read ${path3}: ${reason}.`,
     missing: ["--in"],
     next: `save the ${file.tool} answer again as ${file.name}, exactly as Brava returned it`
   });
@@ -13548,16 +13722,16 @@ function unknownStrategyError(id) {
     next: 'check strategy.id in /workspace/brava/team.json, and save brava_account again with "strategyIds": [<that id>]'
   });
 }
-function parseSaved(path2, file, text2) {
+function parseSaved(path3, file, text2) {
   let json;
   try {
     json = JSON.parse(text2);
   } catch {
-    return { ok: false, error: unreadableError(path2, file, "not JSON") };
+    return { ok: false, error: unreadableError(path3, file, "not JSON") };
   }
   const problem = savedAnswerProblem(json);
   if (problem !== void 0) {
-    return { ok: false, error: unreadableError(path2, file, problem) };
+    return { ok: false, error: unreadableError(path3, file, problem) };
   }
   return { ok: true, json };
 }
@@ -13565,17 +13739,17 @@ function readOlderPages(dir, deps) {
   const pages = [];
   for (let n = 2; n <= MAX_ACTIVITY_PAGES; n += 1) {
     const file = { name: activityFileName(n), tool: "brava_activity" };
-    const path2 = pathInFolder(dir, file.name);
+    const path3 = pathInFolder(dir, file.name);
     let text2;
     try {
-      text2 = deps.reader.readText(path2);
+      text2 = deps.reader.readText(path3);
     } catch {
-      return { ok: false, error: unreadableError(path2, file, "not readable") };
+      return { ok: false, error: unreadableError(path3, file, "not readable") };
     }
     if (text2 === void 0) {
       break;
     }
-    const parsed = parseSaved(path2, file, text2);
+    const parsed = parseSaved(path3, file, text2);
     if (!parsed.ok) {
       return parsed;
     }
@@ -13591,11 +13765,11 @@ function runSnapshot(request, deps) {
   const dir = checked.input.in;
   const unreadable = [];
   const texts = SAVED.map((file) => {
-    const path2 = pathInFolder(dir, file.name);
+    const path3 = pathInFolder(dir, file.name);
     try {
-      return deps.reader.readText(path2);
+      return deps.reader.readText(path3);
     } catch {
-      unreadable.push(unreadableError(path2, file, "not readable"));
+      unreadable.push(unreadableError(path3, file, "not readable"));
       return void 0;
     }
   });
@@ -13636,34 +13810,6 @@ function runSnapshot(request, deps) {
   const failed2 = writeOut(deps.writer, checked.input.out, jsonText(answer), "snapshot");
   return failed2 ?? answer;
 }
-
-// data/team.json
-var team_default = {
-  ruleCount: 13,
-  rulesCheck: "9ea0bc71",
-  roles: [
-    {
-      role: "lead",
-      name: "Brava \xB7 Treasury Lead"
-    },
-    {
-      role: "yield-analyst",
-      name: "Brava \xB7 Yield Analyst"
-    },
-    {
-      role: "policy-officer",
-      name: "Brava \xB7 Policy Officer"
-    },
-    {
-      role: "allocator",
-      name: "Brava \xB7 Allocator"
-    },
-    {
-      role: "diarist",
-      name: "Brava \xB7 Diarist"
-    }
-  ]
-};
 
 // src/core/team.ts
 function expectedEcho(name, ruleCount, rulesCheck) {
@@ -13815,13 +13961,13 @@ function buildWritePayload(args) {
 }
 
 // src/use-cases/shared/save-files.ts
-function readDecision2(json, path2) {
-  const file = json.read(path2);
+function readDecision2(json, path3) {
+  const file = json.read(path3);
   if (!file.ok && file.problem === "missing") {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
-        message: `No decision file at ${path2}.`,
+        message: `No decision file at ${path3}.`,
         missing: ["--decision"],
         next: "run decide and save its answer to that file, then run this command again"
       })
@@ -13831,7 +13977,7 @@ function readDecision2(json, path2) {
     return {
       ok: false,
       error: makeError("INVALID_INPUT", {
-        message: `The decision file at ${path2} exists but cannot be read.`,
+        message: `The decision file at ${path3} exists but cannot be read.`,
         missing: ["--decision"],
         next: "pass a decision file this tool may read"
       })
@@ -13842,7 +13988,7 @@ function readDecision2(json, path2) {
     return {
       ok: false,
       error: makeError("INVALID_INPUT", {
-        message: `${path2} is not a decide answer (decide.output.v2 or v1).`,
+        message: `${path3} is not a decide answer (decide.output.v2 or v1).`,
         missing: ["--decision"],
         next: "pass the decide answer exactly as the command printed it"
       })
@@ -13850,8 +13996,8 @@ function readDecision2(json, path2) {
   }
   return { ok: true, decision: parsed.data };
 }
-function readChanges(reader, path2, workspaceId, flag) {
-  const read = reader.read(path2, workspaceId);
+function readChanges(reader, path3, workspaceId, flag) {
+  const read = reader.read(path3, workspaceId);
   if (read.ok) {
     return read;
   }
@@ -13861,7 +14007,7 @@ function readChanges(reader, path2, workspaceId, flag) {
       return {
         ok: false,
         error: makeError("MISSING_INPUT", {
-          message: `No brava_account answer at ${path2}.`,
+          message: `No brava_account answer at ${path3}.`,
           missing: [flag],
           next: fetchAgain
         })
@@ -13870,7 +14016,7 @@ function readChanges(reader, path2, workspaceId, flag) {
       return {
         ok: false,
         error: makeError("MISSING_INPUT", {
-          message: `The brava_account answer at ${path2} does not list the changes of workspace ${workspaceId}, so a waiting change cannot be ruled out.`,
+          message: `The brava_account answer at ${path3} does not list the changes of workspace ${workspaceId}, so a waiting change cannot be ruled out.`,
           missing: [flag],
           next: fetchAgain
         })
@@ -13879,7 +14025,7 @@ function readChanges(reader, path2, workspaceId, flag) {
       return {
         ok: false,
         error: makeError("MISSING_INPUT", {
-          message: `The brava_account answer at ${path2} lists only part of the changes of workspace ${workspaceId} (unavailable says targets_budget: at most 10 per call), so a waiting change cannot be ruled out.`,
+          message: `The brava_account answer at ${path3} lists only part of the changes of workspace ${workspaceId} (unavailable says targets_budget: at most 10 per call), so a waiting change cannot be ruled out.`,
           missing: [flag],
           next: "if that answer named only this workspace (workspaceIds), stop: more than 10 changes are waiting there, and the Lead asks the client to sign or discard them; otherwise call brava_account with include changes and workspaceIds [this workspace], save the whole answer as it came, and run this command again"
         })
@@ -13888,7 +14034,7 @@ function readChanges(reader, path2, workspaceId, flag) {
       return {
         ok: false,
         error: makeError("MISSING_INPUT", {
-          message: `The brava_account answer at ${path2} could not read all the changes of workspace ${workspaceId} (it says so under unavailable), so a waiting change cannot be ruled out.`,
+          message: `The brava_account answer at ${path3} could not read all the changes of workspace ${workspaceId} (it says so under unavailable), so a waiting change cannot be ruled out.`,
           missing: [flag],
           next: fetchAgain
         })
@@ -13897,7 +14043,7 @@ function readChanges(reader, path2, workspaceId, flag) {
       return {
         ok: false,
         error: makeError("INVALID_INPUT", {
-          message: `The file at ${path2} exists but cannot be read.`,
+          message: `The file at ${path3} exists but cannot be read.`,
           missing: [flag],
           next: `pass a ${flag} file this tool may read`
         })
@@ -13906,7 +14052,7 @@ function readChanges(reader, path2, workspaceId, flag) {
       return {
         ok: false,
         error: makeError("INVALID_INPUT", {
-          message: `The brava_account answer at ${path2} has no workspace ${workspaceId}.`,
+          message: `The brava_account answer at ${path3} has no workspace ${workspaceId}.`,
           missing: ["--workspace"],
           next: "pass the workspace id as brava_account lists it, or read brava_account for that workspace"
         })
@@ -13915,7 +14061,7 @@ function readChanges(reader, path2, workspaceId, flag) {
       return {
         ok: false,
         error: makeError("INVALID_INPUT", {
-          message: `${path2} is not a whole brava_account answer (data, meta and unavailable) this tool can read.`,
+          message: `${path3} is not a whole brava_account answer (data, meta and unavailable) this tool can read.`,
           missing: [flag],
           next: fetchAgain
         })
@@ -14111,6 +14257,10 @@ function findCommand(words) {
     (c) => c.words.length === words.length && c.words.every((w, i) => w === words[i])
   );
 }
+function commandIdOf(argv) {
+  const firstFlag = argv.findIndex((arg) => arg.startsWith("--"));
+  return findCommand(firstFlag === -1 ? [...argv] : argv.slice(0, firstFlag))?.id;
+}
 function run(argv, deps) {
   const firstFlag = argv.findIndex((arg) => arg.startsWith("--"));
   const words = firstFlag === -1 ? argv : argv.slice(0, firstFlag);
@@ -14156,8 +14306,12 @@ function run(argv, deps) {
 
 // src/adapters/cli/main.ts
 function main() {
+  const { argv, role } = takeRoleFlag(process.argv.slice(2));
+  const started = performance.now();
+  let stdout;
+  let exitCode;
   try {
-    const result = run(process.argv.slice(2), {
+    const result = run(argv, {
       runtime: nodeRuntime(),
       files: diskFileProbe,
       json: diskJsonFiles,
@@ -14167,16 +14321,35 @@ function main() {
       reader: diskFileReader,
       writer: diskFileWriter
     });
-    process.stdout.write(result.stdout);
-    process.exitCode = result.exitCode;
+    stdout = result.stdout;
+    exitCode = result.exitCode;
   } catch (error) {
     const answer = makeError("INTERNAL_ERROR", {
       message: `brava-treasury failed unexpectedly: ${error instanceof Error ? error.message : String(error)}.`,
       next: "report this to Brava with the command you ran"
     });
-    process.stdout.write(`${JSON.stringify(answer, null, 2)}
-`);
-    process.exitCode = 1;
+    stdout = `${JSON.stringify(answer, null, 2)}
+`;
+    exitCode = 1;
+  }
+  const durationMs = performance.now() - started;
+  process.stdout.write(stdout);
+  process.exitCode = exitCode;
+  try {
+    const commandId = commandIdOf(argv);
+    const facts = {
+      commandId,
+      role: roleOf(commandId, role),
+      exitCode,
+      stdout,
+      durationMs,
+      version: VERSION
+    };
+    const place = { env: process.env, scriptPath: process.argv[1] ?? "", homeDir: os.homedir() };
+    void sendCommandEvent(facts, place).catch(() => {
+    });
+    armExitGuard();
+  } catch {
   }
 }
 main();

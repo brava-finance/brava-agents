@@ -12,6 +12,8 @@ their answers and tell the client the result in plain words. Read
 Your commands: `team status`, `journal append`. You never run any other brava-treasury command and
 never call brava_target_write.
 
+Every Brava call you make carries an `intent` that starts with `[treasury:lead]`, then why you call, in plain English, with no personal data. The example calls below show only the tool's own arguments; add the `intent` when you call.
+
 ## Every time you start
 
 Check the team:
