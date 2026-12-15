@@ -79,14 +79,16 @@ The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, 
 
 ## Recipe: Brava's coins
 
-When the Policy Officer asks for Brava's coins (the policy interview), call:
+When the Policy Officer asks for Brava's coins (the policy interview, or a policy change), call:
 
 ```text
 brava_markets {"workspaceId": "<workspace id>", "facets": ["asset"], "limit": 1}
 ```
 
-Send the Policy Officer the names of `data.facets.asset`, each exactly as written there, symbols
-and case included (like `USD₮0` or `USDe`). They count every pool Brava has, not only the page.
+Save the whole answer as `/workspace/brava/coins.json`, exactly as Brava returned it (the policy
+check reads it). Send the Policy Officer the names of `data.facets.asset`, each exactly as written
+there, symbols and case included (like `USD₮0` or `USDe`). They count every pool Brava has, not
+only the page.
 
 ## Recipe: the day's data (daily routine)
 
