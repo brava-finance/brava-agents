@@ -29,6 +29,46 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    JSON
    ```
 
+   Then offer the client the two ways to start. Print them:
+
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs mandate situations
+   ```
+
+   Send the Treasury Lead the opening question (`start`) and its two options word for word, and
+   nothing else. Never choose a way for the client.
+   - **Every value** (`everyValue`): go on at step 2; the interview asks each value, as below.
+   - **A few situations** (`situations`): ask the `questions` one at a time, each with its two
+     choices, word for word. After each answer, write every choice so far to
+     `/workspace/brava/situations.json`, one pair per question, the question id and the choice id
+     exactly as printed. When the client gives a new choice for a question already answered, the
+     new choice replaces the old one. If the client's words fit neither choice, ask the same
+     question again with its choices; never pick one for them.
+
+     ```sh
+     cat > /workspace/brava/situations.json <<'JSON'
+     {"schema": "mandate-situation-answers.v1", "answers": {"<question id>": "<choice id>", "<next question id>": "<its choice id>"}}
+     JSON
+     ```
+
+     When every question has a choice, ask the tool which example profile they give (the tool
+     decides, never you):
+
+     ```sh
+     node /workspace/brava/agents/treasury/brava-treasury.mjs mandate situations --answers /workspace/brava/situations.json
+     ```
+
+     If the answer has `"ok": false`, its `message` names each question without a choice
+     and each id that is not one printed: ask those questions again and write the file again
+     with every choice, using only the printed ids. Otherwise send the Treasury Lead the profile's `notice` word
+     for word, then each line of `profile.fields` as `<label>: <text>`, marked "checked" when
+     `checked` is true and "note only, not checked" when it is false. It is an example, never
+     advice. The client accepts or changes each value. Record in `interview.json` only the values
+     the client accepts (or the value they give instead), each as `{"state": "answered", "value":
+     <value>, "words": "<their words>"}`; never a value they did not accept, and never over a
+     field they already answered. Then go on at step 3: the tool asks what the profile does not
+     cover.
+
 2. Read the client's words (the Treasury Lead passes them). For each field they answer, set it in
    `fields` as `{"state": "answered", "value": <their value>, "words": "<their words>"}`. A vague
    answer ("maybe", "a bit", "a couple of weeks") is `{"state": "vague", "words": "<their
