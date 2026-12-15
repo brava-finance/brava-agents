@@ -82,6 +82,21 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    ```
 
    Go on only when `valid` is true and `feasibility.placed` is true.
+   - If `feasibility.noRoom` is true, tell the Treasury Lead, for the client, before asking for
+     confirmation: the split the team would aim at with today's pools has no room under the
+     limits (it sits exactly on them), so the holdings will often drift just past a limit. The daily check reports each
+     such breach. When a broken limit forces a move (`breachForcesMove` yes): a drift within the
+     breach tolerance (`breachTolerancePp`) waits for the usual rules. A larger one gets a move
+     back only after the minimum days, and only when the move is within the cost limit and, when
+     it gains yield, the payback limit (a move back inside a limit usually gains none); else the
+     team reports the breach and holds. With neither a cost limit nor (for a move that gains
+     yield) a payback limit, each larger drift gets a move back once the minimum days pass (a
+     signature and fees); a payback limit on a move that gains yield waits for a cost quote. When it does not force a move, the
+     minimum gain and the minimum days decide, as in any week. The client may widen a limit, set
+     a cost limit or a larger breach tolerance, or keep them. This is a warning, not a blocker:
+     going on is allowed. If the client changes any of these, record that answer in
+     `interview.json` and go back to step 3: do not ask for the confirmation until the new draft
+     is checked. Keeping the limits needs no new check.
    - If the answer has `"ok": false` (for example the day's `markets.json` is missing or cannot
      be read), ask the Yield Analyst for the day's saved brava_markets answer, then run the check
      again. Do not ask for the confirmation without a check that placed the treasury.
@@ -90,8 +105,9 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
      curates a vault named after a banned company, the check answers `"ok": false` naming that
      vault and its curator address: send the Treasury Lead its `message` as it came, so the client
      says whether that company curates it, and do what `next` says. Tell the client such a vault
-     gets no new money while in doubt; money already in it is flagged and moved only by the
-     usual rules.
+     gets no new money while in doubt; money already in it stays, and the weekly review holds
+     and asks the client to confirm the curator, unless a holding the client forbade (a banned
+     protocol, say) forces a move first: then that vault's money leaves with the move.
    - If `valid` is false, send the Treasury Lead the `problems` as they came, and stop.
    - If `placed` is false, tell the Treasury Lead each entry of `blocking`, as the tool gave it:
      the limit (`field`), its value now (`value`) and the value that would work (`wouldWork`).

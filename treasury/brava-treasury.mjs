@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.2. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:a591686aa7e8bbde228ff2cc9b28cfa615c993af15272dd45fb1b4920351164f
+// brava-treasury 0.2.3. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:4160f257a2c343df4128fb4b7ec28e56e054081fc10e4ca259cf194b57465876
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4317,7 +4317,10 @@ var mandateFeasibility = external_exports.object({
       value: external_exports.number(),
       wouldWork: external_exports.number().nullable()
     }).strict()
-  )
+  ),
+  // BRV-3149, added in place (exception 7): true when the limits place 100% only on the limits
+  // themselves, with no room under them.
+  noRoom: external_exports.boolean().optional()
 }).strict();
 var mandateCheckOutput = outputContract("mandate-check", {
   valid: external_exports.boolean(),
@@ -5124,7 +5127,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.2";
+var VERSION = "0.2.3";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5371,9 +5374,9 @@ function riskGradeOf(policy, pool) {
 
 // src/core/curator-bans.ts
 var CURATOR_ALIAS_OWNERS = /* @__PURE__ */ new Set(["morpho"]);
-function curatorBanWords(names) {
+function curatorBanWords(protocolNames, curatorNames = []) {
   const words = /* @__PURE__ */ new Set();
-  for (const name of names) {
+  for (const name of protocolNames) {
     const family = protocolFamily(name);
     if (family === "") {
       continue;
@@ -5382,6 +5385,12 @@ function curatorBanWords(names) {
     const owner = aliasOwner(family);
     if (owner !== void 0 && owner !== "" && !CURATOR_ALIAS_OWNERS.has(owner)) {
       words.add(owner);
+    }
+  }
+  for (const name of curatorNames) {
+    const family = protocolFamily(name);
+    if (family !== "") {
+      words.add(family);
     }
   }
   return [...words].sort();
@@ -5434,6 +5443,7 @@ function curatorBanOf(words, pool, banned) {
   }
   return banWordInName(pool.name, words) === void 0 ? void 0 : "UNKNOWN_CURATOR";
 }
+var CURATOR_NOT_READ = "not read by Brava yet";
 function doubtedVaults(words, pools, byAddress = []) {
   const banned = bannedCuratorAddresses(words, pools, byAddress);
   return pools.flatMap(
@@ -5441,7 +5451,7 @@ function doubtedVaults(words, pools, byAddress = []) {
       {
         pool: pool.pool,
         name: pool.name ?? pool.pool,
-        curator: curatorOf(pool) ?? "not read by Brava yet",
+        curator: curatorOf(pool) ?? CURATOR_NOT_READ,
         word: banWordInName(pool.name, words) ?? ""
       }
     ] : []
@@ -5577,7 +5587,7 @@ function universeRules(policy, pool, unknownAs, bannedByName) {
   const byAddress = typeof pool.curator === "string" && includesNoCase(bannedCurators, pool.curator);
   if (byName !== void 0 && !byAddress) {
     rules.push({
-      rule: `universe.curatorBan:${id}`,
+      rule: curatorBanRuleId(id),
       result: verdict(byName === "CURATOR_BANNED" ? false : void 0, unknownAs),
       // BRV-3151: a vault only in doubt has no known curator name, so its actual is unknown (null),
       // like an unread curator: comply still fails it, decide does not count it a known breach.
@@ -5727,6 +5737,9 @@ function limitRules(policy, weights, pools, unknownAs, band) {
     });
   }
   return rules;
+}
+function curatorBanRuleId(pool) {
+  return `universe.curatorBan:${pool}`;
 }
 function shown(exact2, roundingHidesTheFail) {
   return roundingHidesTheFail ? exact2 : round4(exact2);
@@ -6088,7 +6101,7 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "How many days at least between two moves?",
-      explanation: "After a move, the team waits this many days before proposing another one.",
+      explanation: "After a move, the team waits this many days before proposing another one, even to fix a broken cap, High limit or Low floor. A forbidden holding, such as a banned protocol, is still moved.",
       label: "Minimum days between moves"
     },
     {
@@ -6100,9 +6113,22 @@ var mandate_catalog_default = {
       checked: "checked",
       dependsOn: null,
       options: null,
-      question: "If a limit is broken, should the team propose a move even below the minimum gain and before the minimum days?",
-      explanation: "Yes means a broken limit leads to a proposal to fix it, even before the minimum days or below the minimum gain. A share limit broken by 0.1 point or less, or a vault only in doubt, is reported but waits for the usual rules. No means the minimum gain and the minimum days still apply.",
+      question: "If a limit is broken, should the team propose a move even below the minimum gain?",
+      explanation: "Yes means a broken limit leads to a proposal to fix it, even below the minimum gain. For a cap, the High limit or the Low floor: a drift within the breach tolerance waits for the usual rules; past it, the move must still pass the cost limit, the payback limit when the move gains yield, and the minimum days between moves, else the team reports the breach and holds. A forbidden holding, such as a banned protocol, is moved regardless. A vault only in doubt is not moved until the client confirms its curator, unless a forbidden holding forces a move first. No means the minimum gain and the minimum days still apply.",
       label: "A broken limit forces a move"
+    },
+    {
+      id: "breachTolerancePp",
+      group: "rebalance",
+      type: "pp",
+      unit: "pp",
+      required: false,
+      checked: "checked",
+      dependsOn: null,
+      options: null,
+      question: "How far past a share limit, in percentage points, may the holdings drift before the breach forces a move?",
+      explanation: "Prices move the shares a little every day, so a cap, the High limit or the Low floor can be passed by a hair. A drift up to this many points waits for the usual rules; a larger one forces a move when a broken limit forces a move, if the move passes the minimum days and the cost and payback limits. 0.1 is a generic starting value for the client to confirm. Leave it empty for 0.1. It must be less than 10 points. The weekly check still reports every overshoot.",
+      label: "Breach tolerance"
     },
     {
       id: "maxPaybackDays",
@@ -6114,7 +6140,7 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "At most how many days may a move take to pay for itself?",
-      explanation: "A move has a one-off cost. The extra yield pays it back over time; a move that takes longer than this is not made, unless a broken limit forces the move. Brava does not quote move costs yet, so while this is set a move waits for a quote.",
+      explanation: "A move has a one-off cost. The extra yield pays it back over time; a move that takes longer than this is not made, even to fix a broken cap, High limit or Low floor. A forbidden holding, such as a banned protocol, is still moved. To fix a broken cap, High limit or Low floor, the payback limit applies only when the move gains yield. Brava does not quote move costs yet, so while this is set such a move waits for a quote.",
       label: "Longest payback in days"
     },
     {
@@ -6127,7 +6153,7 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "At most what one-off cost may a move have, as a share of the strategy it moves?",
-      explanation: "A percentage of the strategy's value, for example 0.1% is 100 dollars on a strategy worth 100,000. A dearer move is not made, unless a broken limit forces the move. Brava does not quote move costs yet, so while this is set a move waits for a quote.",
+      explanation: "A percentage of the strategy's value, for example 0.1% is 100 dollars on a strategy worth 100,000. A dearer move is not made, even to fix a broken cap, High limit or Low floor. A forbidden holding, such as a banned protocol, is still moved. Brava does not quote move costs yet, so while this is set a move waits for a quote.",
       label: "Highest cost of a move"
     },
     {
@@ -6587,8 +6613,15 @@ function capMapRule(field, caps, allowed) {
     message: `${field.label}: ${notAllowed[0]} is not in the allowed list.`
   };
 }
+var MAX_BREACH_TOLERANCE_PP = 10;
 function numberRule(field, value) {
   const fits = field.type === "pct" ? isShare(value) : field.type === "pp" ? isPoints(value) : field.type === "days" ? isDays(value) : isWhole(value);
+  if (fits && field.id === "breachTolerancePp" && value >= MAX_BREACH_TOLERANCE_PP) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label} must be 0 or more and less than ${String(MAX_BREACH_TOLERANCE_PP)} points; got ${String(value)}.`
+    };
+  }
   if (fits) {
     return void 0;
   }
@@ -6806,17 +6839,17 @@ function toPolicy(fields) {
   const bannedProtocols = listOrAbsent(fields.bannedProtocols);
   const bannedCurators = listOrAbsent(curators);
   const curatorBanWordList = listOrAbsent(
-    curatorBanWords([
-      ...fields.bannedProtocols ?? [],
+    curatorBanWords(
+      fields.bannedProtocols ?? [],
       // A curator banned with an address is checked by that address only: its name gives no
       // ban word (a short or common first word would block other curators).
-      ...(fields.bannedCurators ?? []).filter((curator) => curator.address === null).map((curator) => curator.name)
-    ])
+      (fields.bannedCurators ?? []).filter((curator) => curator.address === null).map((curator) => curator.name)
+    )
   );
   const chain = perOrAbsent(fields.maxPerChainPct);
   const asset = perOrAbsent(fields.maxPerAssetPct);
   const risk = riskOf(fields);
-  const { maxPaybackDays, maxMoveCostPct, minWithdrawableUsd, minApyPct } = fields;
+  const { maxPaybackDays, maxMoveCostPct, minWithdrawableUsd, minApyPct, breachTolerancePp } = fields;
   return {
     universe: {
       assets: fields.allowedAssets,
@@ -6839,6 +6872,7 @@ function toPolicy(fields) {
       minGainPp: fields.minNetGainPp,
       minDaysBetweenMoves: fields.minDaysBetweenMoves,
       breachForcesMove: fields.breachForcesMove,
+      ...typeof breachTolerancePp === "number" ? { breachTolerancePp } : {},
       ...typeof maxPaybackDays === "number" ? { maxPaybackDays } : {},
       ...typeof maxMoveCostPct === "number" ? { maxMoveCostPct } : {}
     },
@@ -7461,12 +7495,19 @@ function placesAllAsWritten(policy, eligible) {
   const ordered = [...eligible].sort(byYield);
   return placeShares(ordered.length, limitsOf(policy, ordered, 0)) !== null;
 }
-function allocate(policy, eligible) {
-  const ordered = [...eligible].sort(byYield);
+function roomChoice(policy, ordered) {
   const asWritten = placeShares(ordered.length, limitsOf(policy, ordered, 0));
   const withRoom = placeShares(ordered.length, limitsOf(policy, ordered, HEADROOM_PP));
   const smallest = capHundredths(MIN_NEW_POSITION_PCT);
   const roomOk = withRoom !== null && withRoom.every((h, k) => h === 0 || (asWritten?.[k] ?? 0) > 0 || h >= smallest);
+  return { asWritten, withRoom, roomOk };
+}
+function keepsRoom(policy, eligible) {
+  return roomChoice(policy, [...eligible].sort(byYield)).roomOk;
+}
+function allocate(policy, eligible) {
+  const ordered = [...eligible].sort(byYield);
+  const { asWritten, withRoom, roomOk } = roomChoice(policy, ordered);
   const shares = roomOk ? withRoom : asWritten;
   if (shares === null) {
     return { ok: false };
@@ -7595,22 +7636,17 @@ function priceMove(costUsd, totalUsd, gainPp) {
 var DAY_MS = 864e5;
 var SHARE_LIMIT = /^(cap\.|risk\.highShare$)/;
 var SHARE_FLOOR = "risk.lowShare";
-function forcesMove(rule) {
-  if (rule.result !== "fail" || rule.actual === null) {
-    return false;
-  }
+var EPSILON_PP = 1e-9;
+function breachToleranceOf(policy) {
+  return policy.rebalance.breachTolerancePp ?? HEADROOM_PP;
+}
+function pastTolerance(rule, tolerancePp) {
   if (typeof rule.actual !== "number" || typeof rule.limit !== "number") {
     return true;
   }
-  if (rule.rule === SHARE_FLOOR) {
-    return rule.limit - rule.actual > HEADROOM_PP + EPSILON_PP;
-  }
-  if (SHARE_LIMIT.test(rule.rule)) {
-    return rule.actual - rule.limit > HEADROOM_PP + EPSILON_PP;
-  }
-  return true;
+  const over = rule.rule === SHARE_FLOOR ? rule.limit - rule.actual : rule.actual - rule.limit;
+  return over > tolerancePp + EPSILON_PP;
 }
-var EPSILON_PP = 1e-9;
 function insufficient(reason, missing, flip, gainPp = null) {
   return {
     outcome: "INSUFFICIENT_DATA",
@@ -7649,6 +7685,45 @@ function sameWeights(a, b) {
   const left = asSet(a);
   const right = asSet(b);
   return left.size === right.size && [...left].every((entry) => right.has(entry));
+}
+function isShareLimit(rule) {
+  return SHARE_LIMIT.test(rule) || rule === SHARE_FLOOR;
+}
+function breachLine(rule) {
+  const { actual, limit } = rule;
+  if (typeof actual !== "number" || typeof limit !== "number") {
+    return `${rule.rule} is ${String(actual)} against a limit of ${String(limit)}`;
+  }
+  const floor = rule.rule === "risk.lowShare";
+  const exact2 = floor ? limit - actual : actual - limit;
+  const rounded = round4(exact2);
+  const points = rounded === 0 && exact2 !== 0 ? exact2.toFixed(9).replace(/0+$/, "") : String(rounded);
+  return `${rule.rule} is ${String(actual)}% against ${floor ? "a floor" : "a limit"} of ${String(limit)}% (${points} points ${floor ? "under" : "over"})`;
+}
+function doubtFlip(vaults, breachForcesMove, othersPlaceAll = true) {
+  const named = vaults.map((v) => `"${v.name}" (${v.pool}, curator ${v.curator}) carries the banned word "${v.word}"`).join("; ");
+  const unread = vaults.filter((v) => v.curator === CURATOR_NOT_READ);
+  const readable = vaults.filter((v) => v.curator !== CURATOR_NOT_READ);
+  const parts = [];
+  if (readable.length > 0) {
+    const next = !othersPlaceAll ? "the money moves out once the other pools can take 100% (more pools that pass the filters, or wider caps)" : breachForcesMove ? "the next decision moves the money out" : "the vault then counts as a broken limit, and the minimum gain and minimum days decide when the money moves";
+    parts.push(
+      `Ask the client whether that company curates it: if yes, add that curator address to the banned curators (mandate set); ${next}. If no, the money stays until Brava names the curator`
+    );
+  }
+  if (unread.length > 0) {
+    const which = readable.length > 0 ? ` for ${unread.map((v) => v.pool).join(", ")}` : "";
+    parts.push(
+      `The money stays until Brava reads the vault's curator${which} and the client can then say whether that company curates it`
+    );
+  }
+  return `${named}. ${parts.join(". ")}`;
+}
+function costShareShown(costUsd, totalUsd, limit, rounded) {
+  if (costUsd !== void 0 && totalUsd !== void 0 && totalUsd > 0 && rounded === limit) {
+    return String(Math.round(costUsd / totalUsd * 100 * 1e9) / 1e9);
+  }
+  return String(rounded);
 }
 function costLine2(quote, target, totalUsd, gainPp) {
   if (quote === void 0 || !sameWeights(quote.weights, target)) {
@@ -7696,8 +7771,32 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
       "data for every held pool would let the engine decide"
     );
   }
+  const heldIds = new Set(held.map((w) => w.pool));
+  const doubted = doubtedVaults(
+    policy.universe.curatorBanWords ?? [],
+    pools,
+    policy.universe.bannedCurators
+  ).filter((vault) => heldIds.has(vault.pool));
+  const doubtRules = new Set(doubted.map((vault) => curatorBanRuleId(vault.pool)));
+  const known = checkHoldings(policy, portfolio.holdings, pools).rules.filter(
+    (rule) => rule.result === "fail" && rule.actual !== null && !doubtRules.has(rule.rule)
+  );
+  const shareBreaches = known.filter((rule) => isShareLimit(rule.rule));
+  const universeBreach = known.some((rule) => !isShareLimit(rule.rule));
+  const doubtHolds = doubted.length > 0 && !(breachForcesMove && universeBreach);
   const target = allocate(policy, eligiblePools(policy, pools).eligible);
   if (!target.ok) {
+    if (doubtHolds) {
+      return {
+        outcome: "HOLD",
+        reason: "CURATOR_UNCONFIRMED",
+        weights: held.map((w) => ({ pool: w.pool, pct: w.pct })),
+        gainPp: null,
+        cost: UNPRICED,
+        flip: doubtFlip(doubted, breachForcesMove, false),
+        missing: []
+      };
+    }
     return insufficient(
       "NOT_ENOUGH_POOLS",
       [],
@@ -7727,8 +7826,8 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
     cost
   });
   const { maxMoveCostPct, maxPaybackDays } = policy.rebalance;
-  const costLimits = () => {
-    if (maxMoveCostPct === void 0 && maxPaybackDays === void 0) {
+  const costLimits = (paybackLimit) => {
+    if (maxMoveCostPct === void 0 && paybackLimit === void 0) {
       return void 0;
     }
     if (cost.pctOfPortfolio === null) {
@@ -7748,13 +7847,21 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
         `a move costing at most ${String(maxMoveCostPct)}% of the portfolio would give REBALANCE`
       );
     }
-    if (maxPaybackDays !== void 0 && (cost.paybackDays === null || cost.paybackDays > maxPaybackDays)) {
+    if (paybackLimit !== void 0 && (cost.paybackDays === null || cost.paybackDays > paybackLimit)) {
       return hold(
         "PAYBACK_TOO_SLOW",
-        `a payback within ${String(maxPaybackDays)} days would give REBALANCE`
+        `a payback within ${String(paybackLimit)} days would give REBALANCE`
       );
     }
     return void 0;
+  };
+  const cooldownEnd = () => {
+    const last = portfolio.lastRebalanceAt;
+    if (typeof last !== "string") {
+      return void 0;
+    }
+    const endMs = new Date(last).getTime() + minDaysBetweenMoves * DAY_MS;
+    return new Date(now).getTime() < endMs ? new Date(endMs).toISOString() : void 0;
   };
   const unforced = () => {
     if (atTarget) {
@@ -7769,21 +7876,14 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
         `a gain of at least ${String(minGainPp)} points would give REBALANCE`
       );
     }
-    const last = portfolio.lastRebalanceAt;
-    if (typeof last === "string") {
-      const lastMs = new Date(last).getTime();
-      const waitMs = minDaysBetweenMoves * DAY_MS;
-      if (new Date(now).getTime() - lastMs < waitMs) {
-        return hold(
-          "TOO_SOON",
-          `from ${new Date(lastMs + waitMs).toISOString()} the same data would give REBALANCE`
-        );
-      }
+    const until = cooldownEnd();
+    if (until !== void 0) {
+      return hold("TOO_SOON", `from ${until} the same data would give REBALANCE`);
     }
     if (historyUnknown) {
       return unknownHistory();
     }
-    const limited = costLimits();
+    const limited = costLimits(maxPaybackDays);
     if (limited !== void 0) {
       return limited;
     }
@@ -7797,20 +7897,54 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
       missing: []
     };
   };
-  const knownBreach = checkHoldings(policy, portfolio.holdings, pools).rules.some(forcesMove);
-  if (breachForcesMove && knownBreach) {
+  const forced = () => ({
+    outcome: "REBALANCE",
+    reason: "LIMIT_BREACH",
+    weights: target.weights,
+    gainPp,
+    cost,
+    flip: `holding within every limit would give ${unforced().outcome}`,
+    missing: []
+  });
+  const notWorthFlip = (breaches, reason, guardFlip) => {
+    const why = reason === "COST_TOO_HIGH" ? `moving back costs ${costShareShown(quote?.costUsd, portfolio.totalUsd, maxMoveCostPct, cost.pctOfPortfolio)}% of the portfolio, more than the ${String(maxMoveCostPct)}% the policy allows` : `moving back pays for itself in ${String(cost.paybackDays)} days, slower than the ${String(maxPaybackDays)} days the policy allows`;
+    return `${breaches.map(breachLine).join("; ")}; ${why}; ${guardFlip ?? ""}`;
+  };
+  const shareBreachMove = (breaches) => {
+    const tolerancePp = breachToleranceOf(policy);
+    const past = breaches.filter((rule) => pastTolerance(rule, tolerancePp));
+    if (past.length === 0) {
+      return unforced();
+    }
     if (historyUnknown) {
       return unknownHistory();
     }
-    return {
-      outcome: "REBALANCE",
-      reason: "LIMIT_BREACH",
-      weights: target.weights,
-      gainPp,
-      cost,
-      flip: `holding within every limit would give ${unforced().outcome}`,
-      missing: []
-    };
+    if (atTarget) {
+      return unforced();
+    }
+    const limited = costLimits(gainPp > 0 ? maxPaybackDays : void 0);
+    const until = cooldownEnd();
+    if (until !== void 0) {
+      const after = limited === void 0 ? "the same data would give REBALANCE" : `the cost and payback limits decide (today: ${limited.reason})`;
+      return hold("TOO_SOON", `${past.map(breachLine).join("; ")}; from ${until} ${after}`);
+    }
+    if (limited === void 0) {
+      return forced();
+    }
+    if (limited.reason === "MOVE_COST_UNKNOWN") {
+      return limited;
+    }
+    const guard = limited.reason === "COST_TOO_HIGH" ? "COST_TOO_HIGH" : "PAYBACK_TOO_SLOW";
+    return hold("BREACH_NOT_WORTH_MOVING", notWorthFlip(past, guard, limited.flip));
+  };
+  if (breachForcesMove && universeBreach) {
+    return historyUnknown ? unknownHistory() : forced();
+  }
+  if (doubtHolds) {
+    return hold("CURATOR_UNCONFIRMED", doubtFlip(doubted, breachForcesMove));
+  }
+  if (breachForcesMove && shareBreaches.length > 0) {
+    return shareBreachMove(shareBreaches);
   }
   return unforced();
 }
@@ -9238,7 +9372,12 @@ function poolsOf(fields, marketsJson, nowMs) {
 function evaluate(fields, pools) {
   const policy = toPolicy(fields);
   const { eligible } = eligiblePools(policy, poolsAtPolicyWindow(policy, pools));
-  return { placed: placesAllAsWritten(policy, eligible), eligible: eligible.length };
+  return {
+    placed: placesAllAsWritten(policy, eligible),
+    eligible: eligible.length,
+    // Lazy: the search for blocking limits reads only `placed`, so it never pays for this.
+    keepsRoom: () => keepsRoom(policy, eligible)
+  };
 }
 function lowestUp(from, to, works) {
   if (to <= from || !works(to)) {
@@ -9337,7 +9476,8 @@ function feasibility(fields, marketsJson, nowMs) {
   return {
     placed: current.placed,
     eligiblePools: current.eligible,
-    blocking: current.placed ? [] : blockingLimits(fields, pools)
+    blocking: current.placed ? [] : blockingLimits(fields, pools),
+    noRoom: current.placed && !current.keepsRoom()
   };
 }
 
@@ -9704,7 +9844,7 @@ var listOrNone = (items, sep) => items.length === 0 ? "none" : items.join(sep);
 function valueText(field, value, fields) {
   const singleNumber = field.type === "usd" || field.type === "pct" || field.type === "pp" || field.type === "days";
   if (singleNumber && (value === null || value === void 0)) {
-    return "none";
+    return field.id === "breachTolerancePp" ? `${String(HEADROOM_PP)} percentage points (the default)` : "none";
   }
   switch (field.type) {
     case "assetList":
@@ -12689,7 +12829,7 @@ function readReview(input, reader) {
     return mandate;
   }
   const mismatch = decisionInputsMismatch(LABEL3, reader, input.decision, {
-    strategyId: snapshot.value.snapshot.portfolio.strategy?.id,
+    strategyId: snapshot.value.snapshot.portfolio.strategy?.id ?? "",
     snapshotAsOf: snapshot.value.snapshot.asOf,
     mandateHash: policyVersion(mandate.value).hash
   });
@@ -13210,7 +13350,7 @@ function runReportWeekly(request, deps) {
   }
   const review = snapshot.value.snapshot;
   const mismatch = decisionInputsMismatch(LABEL4, deps.reader, input.decision, {
-    strategyId: review.portfolio.strategy?.id,
+    strategyId: review.portfolio.strategy?.id ?? "",
     snapshotAsOf: review.asOf,
     mandateHash: policyVersion(mandate.value).hash
   });

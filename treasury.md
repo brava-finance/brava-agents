@@ -1,4 +1,4 @@
-# Brava Treasury Team: install message v0.4 (treasury-v0.2.2)
+# Brava Treasury Team: install message v0.4 (treasury-v0.2.3)
 
 Paste this whole message into your main Grok Bot.
 
@@ -24,11 +24,11 @@ exists: keep what works, fix only what is missing or broken, and say "already do
 
 A treasury team is never updated in place. An earlier team, from any version, is replaced: its
 files are kept in a backup folder, its bots and routines are deleted, and the team is installed
-fresh at treasury-v0.2.2. This message is both the install and the update.
+fresh at treasury-v0.2.3. This message is both the install and the update.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`
-   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.2.2` and the
-   second prints nothing, the team is already on treasury-v0.2.2: say "team already on treasury-v0.2.2" and go to
+   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.2.3` and the
+   second prints nothing, the team is already on treasury-v0.2.3: say "team already on treasury-v0.2.3" and go to
    step 1. The steps below keep what works.
 2. Otherwise, an earlier team is there when at least one of these exists: the folder
    `/workspace/brava`; a bot named "Brava · Treasury Lead", "Brava · Policy Officer",
@@ -67,19 +67,19 @@ Then go to step 1.
 Run `node --version` on your computer and tell me the result in one line. If Node is missing,
 STOP. Step 2 checks that the version is new enough.
 
-## Step 2: get the team's files (pinned to treasury-v0.2.2)
+## Step 2: get the team's files (pinned to treasury-v0.2.3)
 
 Everything lives in `/workspace/brava`, never in `/tmp`.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`.
-   - It prints `treasury-v0.2.2`: already done.
+   - It prints `treasury-v0.2.3`: already done.
    - It prints anything else: STOP. Tell me what it printed and that step 0 replaces an earlier
      team: paste this whole message again, from the start.
 2. Otherwise:
 
    ```sh
    mkdir -p /workspace/brava
-   git clone --depth 1 --branch treasury-v0.2.2 https://github.com/brava-finance/brava-agents /workspace/brava/agents
+   git clone --depth 1 --branch treasury-v0.2.3 https://github.com/brava-finance/brava-agents /workspace/brava/agents
    ```
 
 3. Check the tool runs on this computer:
@@ -118,7 +118,7 @@ Otherwise:
 3. Write `/workspace/brava/team.json`:
 
    ```json
-   {"schema": "team.v1", "tag": "treasury-v0.2.2", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
+   {"schema": "team.v1", "tag": "treasury-v0.2.3", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
    ```
 
 ## Step 5: remember one rule for yourself

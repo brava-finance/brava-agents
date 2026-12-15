@@ -102,7 +102,27 @@ Do each step that is not done yet; say "already done" for the rest.
    - HOLD or INSUFFICIENT_DATA: nothing to save. For INSUFFICIENT_DATA, say what is missing.
      For MOVE_COST_UNKNOWN, say the policy has a cost or payback limit and Brava does not quote
      what a move costs yet, so the money stays where it is; the client may keep the limit or ask
-     the Policy Officer to remove it.
+     the Policy Officer to remove it. A broken cap, High limit or Low floor gives the same
+     MOVE_COST_UNKNOWN when there is no quote and the policy has a cost limit, or a payback limit
+     and the move gains yield.
+     For BREACH_NOT_WORTH_MOVING, tell the client which limit is broken and by how much, and which
+     guard holds the move, with the numbers from the flip: either moving back costs more than the
+     cost limit allows (the client may raise the cost limit), or it pays for itself slower than
+     the payback limit allows (the client may raise the payback limit). The daily check keeps
+     reporting it. The client may also widen the limit.
+     For TOO_SOON, the minimum days since the last move have not passed. When the flip names a
+     broken cap, High limit or Low floor, tell the client which limit is broken and by how much,
+     and the date the minimum days end, as the flip gives them. Promise that the money moves back
+     then only when the flip says the same data would give REBALANCE; when it says the cost and
+     payback limits decide, say those limits decide after that date.
+     For CURATOR_UNCONFIRMED, follow the flip. If Brava has not read the vault's curator, the
+     money stays where it is until Brava reads it; the client can then say whether that company
+     curates the vault. If the flip gives the curator address, ask the client whether that
+     company curates the vault: if yes, ask the Policy Officer to add that curator address to the
+     banned curators (a new policy version), and say what the flip says happens next (the next
+     decision moves the money out, or the vault counts as a broken limit and the minimum gain
+     and minimum days decide when the money moves); if no, the money stays where it is until
+     Brava names the curator.
    - REBALANCE and the policy check of that same folder passes: ask "Reply go to have the
      Allocator save this change for you to review and sign in the Brava app."
    - REBALANCE and the policy check fails or has unknown rules: tell the client which rules, as
