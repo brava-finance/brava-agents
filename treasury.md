@@ -1,4 +1,4 @@
-# Brava Treasury Team: install message v0.4 (treasury-v0.2.7)
+# Brava Treasury Team: install message v0.4 (treasury-v0.2.8)
 
 Paste this whole message into your main Grok Bot.
 
@@ -24,11 +24,11 @@ exists: keep what works, fix only what is missing or broken, and say "already do
 
 A treasury team is never updated in place. An earlier team, from any version, is replaced: its
 files are kept in a backup folder, its bots and routines are deleted, and the team is installed
-fresh at treasury-v0.2.7. This message is both the install and the update.
+fresh at treasury-v0.2.8. This message is both the install and the update.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`
-   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.2.7` and the
-   second prints nothing, the team is already on treasury-v0.2.7: say "team already on treasury-v0.2.7" and go to
+   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.2.8` and the
+   second prints nothing, the team is already on treasury-v0.2.8: say "team already on treasury-v0.2.8" and go to
    step 1. The steps below keep what works.
 2. Otherwise, an earlier team is there when at least one of these exists: the folder
    `/workspace/brava`; a bot named "Brava · Treasury Lead", "Brava · Policy Officer",
@@ -40,9 +40,9 @@ If an earlier team is there, tell me in one short message: you found an earlier 
 (name its version: what the first command printed, or "from Brava's first test, before the tool"
 when `/workspace/brava/agents` does not exist); it is replaced, not updated; its files go to a
 backup folder and nothing in that folder is deleted; its bots and routines are deleted and made
-again; its policy and journal are not carried over: they stay in the backup folder, and the
-Treasury Lead will ask me for the policy again, so I can give the same values (the old ones are in
-`mandate.json` in that folder). Ask me to reply "clear" and WAIT. Any other answer: STOP, and tell
+again; its policy, journal and team.json are brought back from that folder in step 2 when the new tool
+accepts them; anything it does not accept stays there and I am told why; if the policy is not
+brought back, the Treasury Lead asks me for it again. Ask me to reply "clear" and WAIT. Any other answer: STOP, and tell
 me nothing was changed.
 
 On "clear":
@@ -67,19 +67,19 @@ Then go to step 1.
 Run `node --version` on your computer and tell me the result in one line. If Node is missing,
 STOP. Step 2 checks that the version is new enough.
 
-## Step 2: get the team's files (pinned to treasury-v0.2.7)
+## Step 2: get the team's files (pinned to treasury-v0.2.8)
 
 Everything lives in `/workspace/brava`, never in `/tmp`.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`.
-   - It prints `treasury-v0.2.7`: already done.
+   - It prints `treasury-v0.2.8`: already done.
    - It prints anything else: STOP. Tell me what it printed and that step 0 replaces an earlier
      team: paste this whole message again, from the start.
 2. Otherwise:
 
    ```sh
    mkdir -p /workspace/brava
-   git clone --depth 1 --branch treasury-v0.2.7 https://github.com/brava-finance/brava-agents /workspace/brava/agents
+   git clone --depth 1 --branch treasury-v0.2.8 https://github.com/brava-finance/brava-agents /workspace/brava/agents
    ```
 
 3. Check the tool runs on this computer:
@@ -90,6 +90,24 @@ Everything lives in `/workspace/brava`, never in `/tmp`.
 
    If `ok` is not true, or `node.supported` is false, STOP and tell me `node.version` and
    `node.minimum`.
+
+4. If `/workspace/brava/team.json` does not exist yet and a folder
+   `/workspace/brava-backup-<stamp>` exists (step 0 made it, now or in an earlier paste), bring
+   the earlier team's policy, journal and team.json back from the newest one that holds a
+   team.json or a mandate.json
+   (`ls -d /workspace/brava-backup-*/team.json /workspace/brava-backup-*/mandate.json 2>/dev/null | xargs -r -n1 dirname | sort | tail -n 1`
+   names it), or, only when none does, from the newest folder
+   (`ls -d /workspace/brava-backup-* | sort | tail -n 1` names it):
+   ```sh
+   node /workspace/brava/agents/treasury/brava-treasury.mjs migrate --from <backup folder> --to /workspace/brava
+   ```
+
+   Tell me the backup folder's name, then one line per entry of `files`: its `name`, its
+   `outcome`, and its `reason` when the outcome is `refused` or `kept`. It never deletes or
+   overwrites a file. A policy brought back is my last confirmed version: the Treasury Lead checks
+   it against Brava's coins and shows it to me at "start". If `ok` is not true, tell me its
+   `message` in one line and go on to step 3: nothing, or only part, came back; paste this whole
+   message again to finish (team.json is written last, so the next paste runs migrate again).
 
 ## Step 3: connect Brava
 
@@ -118,7 +136,7 @@ Otherwise:
 3. Write `/workspace/brava/team.json`:
 
    ```json
-   {"schema": "team.v1", "tag": "treasury-v0.2.7", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
+   {"schema": "team.v1", "tag": "treasury-v0.2.8", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
    ```
 
 ## Step 5: remember one rule for yourself

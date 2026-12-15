@@ -53,17 +53,30 @@ hand out tasks until `ready` is true.
 Do each step that is not done yet; say "already done" for the rest.
 
 1. If the journal has no line of type `install` (look for `"type":"install"` in
-   `/workspace/brava/journal.jsonl`), write an `install` event.
-2. If `/workspace/brava/team.json` has no strategy yet, list the workspace's strategies, each with
+   `/workspace/brava/journal.jsonl`) whose summary names the `tag` of `/workspace/brava/team.json`,
+   write an `install` event whose summary names that tag. Every upgrade is journaled this way.
+2. If `/workspace/brava/mandate.json` exists and the journal has no line of type `policy-saved`
+   or `policy-restored` after that install line, the policy came back from the earlier team: ask
+   the Policy Officer for its recipe "a restored policy". This holds until such a line is written,
+   so a "start" that stopped half way asks again. Do not run the weekly review or create the
+   routines until one of these is done:
+   - It answers that the policy passed: show the client the full text it sends, and say the policy
+     came back unchanged from their earlier team (its version number), that they already
+     confirmed it, and that the tool checked it against Brava's coins. Only after you showed it,
+     write a `policy-restored` event naming the version and the tag.
+   - It reports problems: pass them to the client as they came. The fix goes through the Policy
+     Officer's change and the client's "confirm", as for any change ("The policy" below); report
+     the saved version as that recipe says (its `policy-saved` event), not as an unchanged policy.
+3. If `/workspace/brava/team.json` has no strategy yet, list the workspace's strategies, each with
    its value, and ask which one to start from: a funded one, or a new one. Wait for the answer. If
    the client wants to put money in first, give the `addFundsUrl` link. For a new one, ask its
    name, create it with brava_account_manage (`"action": "strategy_create"`, the workspace id,
    that name; it moves no money), and use the strategy it returns (its `strategyId` and `name`)
    as the chosen one, as for a funded one.
    If `/workspace/brava/mandate.json` does not exist, run "The policy" below with the client.
-3. If the journal has no line of type `review-done` (written when a review's result reached the
+4. If the journal has no line of type `review-done` (written when a review's result reached the
    client), run "The weekly review" below once.
-4. If all five routines below exist, skip this step. Otherwise ask the client's time zone, then
+5. If all five routines below exist, skip this step. Otherwise ask the client's time zone, then
    create these routines, read and report only, at those times in the client's time zone. Skip
    any that already exists under the same name:
    - "Brava daily data": every day 08:00, Yield Analyst, recipe "the day's data".
@@ -76,7 +89,7 @@ Do each step that is not done yet; say "already done" for the rest.
      client the result, ask before any save and send the weekly report.
 
    Tell the client: "Click Always allow on the first routine."
-5. Setup report: for each step above, done, already done or failed, and why. Paste the `bots` of
+6. Setup report: for each step above, done, already done or failed, and why. Paste the `bots` of
    a fresh `team status`, not what anyone said. List the routines and the files in
    `/workspace/brava` (`ls /workspace/brava`).
 
@@ -96,7 +109,8 @@ Do each step that is not done yet; say "already done" for the rest.
    word before asking for the confirmation.
 3. Only on the client's own "confirm" in this chat, and only for the newest draft you showed,
    pass the Policy Officer the client's exact words, the draft's version and its changes file. Anything else is a change: go back to step 1.
-4. When the Policy Officer reports the saved version, tell the client the version number.
+4. When the Policy Officer reports the saved version, tell the client the version number and
+   write a `policy-saved` event naming it ("start" step 2 reads it).
 
 ## Recipe: the weekly review
 
