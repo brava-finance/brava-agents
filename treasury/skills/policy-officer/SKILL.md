@@ -74,11 +74,12 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    with a changes file that has `"interview": "/workspace/brava/interview.json"` and no `set`
    (the client's name comes from the interview). Do not send it to the Treasury Lead yet.
 
-   Before you ask the client to confirm, check that the draft's limits can place the whole
-   treasury with today's pools:
+   Before you ask the client to confirm, ask the Yield Analyst for Brava's coins (its recipe
+   "Brava's coins" saves `/workspace/brava/coins.json`), then check that every coin of the draft
+   is one Brava has and that the draft's limits can place the whole treasury with today's pools:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs mandate check --mandate /workspace/brava/mandate-versions/v<N>.json --markets /workspace/brava/in/<day>/markets.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs mandate check --mandate /workspace/brava/mandate-versions/v<N>.json --markets /workspace/brava/in/<day>/markets.json --coins /workspace/brava/coins.json
    ```
 
    Go on only when `valid` is true and `feasibility.placed` is true.
@@ -99,7 +100,9 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
      is checked. Keeping the limits needs no new check.
    - If the answer has `"ok": false` (for example the day's `markets.json` is missing or cannot
      be read), ask the Yield Analyst for the day's saved brava_markets answer, then run the check
-     again. Do not ask for the confirmation without a check that placed the treasury.
+     again. When it names `--coins`, ask the Yield Analyst for Brava's coins instead (its recipe
+     saves `/workspace/brava/coins.json`), then run the check again. Do not ask for the
+     confirmation without a check that placed the treasury.
    - A banned protocol or a banned curator also covers the vaults that company curates (a Spark
      ban covers the Spark USDC Vault on Morpho). When Brava's market answer does not say who
      curates a vault named after a banned company, the check answers `"ok": false` naming that
@@ -108,7 +111,10 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
      gets no new money while in doubt; money already in it stays, and the weekly review holds
      and asks the client to confirm the curator, unless a holding the client forbade (a banned
      protocol, say) forces a move first: then that vault's money leaves with the move.
-   - If `valid` is false, send the Treasury Lead the `problems` as they came, and stop.
+   - If `valid` is false, send the Treasury Lead the `problems` as they came, and do not ask for
+     the confirmation. A problem with code `NOT_A_BRAVA_COIN` names a coin Brava does not have (often a spelling, like `USDT0`
+     for `USD₮0`) and lists Brava's coins: the client picks the coin from that list, you record it
+     copied from the list in `interview.json` and go back to step 3.
    - If `placed` is false, tell the Treasury Lead each entry of `blocking`, as the tool gave it:
      the limit (`field`), its value now (`value`) and the value that would work (`wouldWork`).
      When `key` is null, the limit is a per-network or per-coin map: `value` is its largest
@@ -134,6 +140,26 @@ Make a draft (recipe "Save a draft") whose changes file has either:
 
 A request like "remove all limits" is a change like any other: it is drafted, shown in full and
 saved only after "confirm".
+
+After step 3 of "Recipe: save a draft" and before its step 4 (sending the draft to the Treasury
+Lead), ask the Yield Analyst for Brava's coins (its recipe "Brava's coins" saves
+`/workspace/brava/coins.json`, fresh), then check that every coin of the draft is one Brava has:
+
+```sh
+node /workspace/brava/agents/treasury/brava-treasury.mjs mandate check --mandate /workspace/brava/mandate-versions/v<N>.json --coins /workspace/brava/coins.json
+```
+
+- If the answer has `"ok": false` naming `--coins`, ask the Yield Analyst for Brava's coins again,
+  then run the check again.
+- If `valid` is false, send the Treasury Lead the `problems` as they came, and do not ask for the
+  confirmation. A problem with code `NOT_A_BRAVA_COIN` names a coin Brava does not have and lists
+  Brava's coins: the client picks the coin from that list, and you make a new draft whose changes
+  file has `"set": {"allowedAssets": [<the coins, copied from that list>]}`. When the refused
+  draft came from a `restore`, the `set` holds every field of the `fields` of
+  `/workspace/brava/mandate-versions/v<N>.json`, exactly as written there, with only
+  `allowedAssets` replaced, so the new draft keeps the restored content. Then check the new draft
+  the same way.
+- Go on to step 4 only when `valid` is true.
 
 ## Recipe: save a draft
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.3. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:4160f257a2c343df4128fb4b7ec28e56e054081fc10e4ca259cf194b57465876
+// brava-treasury 0.2.4. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:53608941d9795ef2036fd441d2ab0a7fe5fb6144cfb418a96707c174a1a1c3be
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4302,11 +4302,22 @@ var mandateProfilesV1 = external_exports.object({
 }).strict();
 
 // src/contracts/mandate.ts
-var mandateCheckInput = inputContract("mandate-check", {
+var mandateCheckInputV1 = inputContract("mandate-check", {
   mandate: filePath,
   // BRV-3128, added in place (exception 5): a saved brava_markets answer for the feasibility check.
   markets: filePath.describe("A saved brava_markets answer (markets.json).").optional()
 });
+var mandateCheckInput = inputContract(
+  "mandate-check",
+  {
+    mandate: filePath,
+    markets: filePath.describe("A saved brava_markets answer (markets.json).").optional(),
+    coins: filePath.describe(
+      "A saved brava_markets answer with the asset facet (coins.json): Brava's coins over every pool."
+    ).optional()
+  },
+  2
+);
 var mandateFeasibility = external_exports.object({
   placed: external_exports.boolean(),
   eligiblePools: external_exports.number().int().min(0),
@@ -4322,14 +4333,16 @@ var mandateFeasibility = external_exports.object({
   // themselves, with no room under them.
   noRoom: external_exports.boolean().optional()
 }).strict();
-var mandateCheckOutput = outputContract("mandate-check", {
+var mandateCheckAnswer = {
   valid: external_exports.boolean(),
   problems: external_exports.array(
     external_exports.object({ field: external_exports.string(), code: external_exports.string(), message: external_exports.string() }).strict()
   ),
   // BRV-3128, added in place (exception 5): only with --markets, when the fields make a policy.
   feasibility: mandateFeasibility.optional()
-});
+};
+var mandateCheckOutputV1 = outputContract("mandate-check", mandateCheckAnswer);
+var mandateCheckOutput = outputContract("mandate-check", mandateCheckAnswer, 2);
 var mandateNextInput = inputContract("mandate-next", {
   state: filePath.describe("The interview state file.")
 });
@@ -4873,7 +4886,8 @@ var COMMANDS = [
     id: "mandate-check",
     words: ["mandate", "check"],
     input: mandateCheckInput,
-    output: mandateCheckOutput
+    output: mandateCheckOutput,
+    version: 2
   },
   {
     id: "mandate-next",
@@ -4953,6 +4967,8 @@ var CONTRACTS = Object.fromEntries([
   // Earlier versions, frozen as published.
   ["decide.input.v1", decideInput],
   ["decide.output.v1", decideOutput],
+  ["mandate-check.input.v1", mandateCheckInputV1],
+  ["mandate-check.output.v1", mandateCheckOutputV1],
   ["move-cost.v1", moveCostV1],
   ["error.v1", errorV1],
   ["mandate.v1", mandateV1],
@@ -5127,7 +5143,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.3";
+var VERSION = "0.2.4";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -8803,6 +8819,32 @@ function runJournalAppend(request, deps) {
   });
 }
 
+// src/contracts/brava-coins.ts
+var coinsAnswer = external_exports.object({
+  data: external_exports.object({
+    facets: external_exports.object({
+      asset: external_exports.record(external_exports.string(), external_exports.number().int().min(0)).refine((asset) => Object.keys(asset).length > 0, "no coin")
+    })
+  })
+});
+
+// src/core/brava-coins.ts
+function coinListProblem(allowedAssets, bravaCoins) {
+  if (!Array.isArray(allowedAssets) || !allowedAssets.every((c) => typeof c === "string")) {
+    return void 0;
+  }
+  const missing = allowedAssets.filter((coin) => !includesNoCase(bravaCoins, coin));
+  if (missing.length === 0) {
+    return void 0;
+  }
+  const names = missing.map((coin) => `"${coin}"`).join(", ");
+  return {
+    field: "allowedAssets",
+    code: "NOT_A_BRAVA_COIN",
+    message: `${names} ${missing.length === 1 ? "is not a coin" : "are not coins"} Brava has, so no pool would match. Brava's coins: ${bravaCoins.join(", ")}. Pick each coin from that list, written exactly as Brava gives it.`
+  };
+}
+
 // src/core/snapshot.ts
 var isObject3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var asObjects = (value) => Array.isArray(value) ? value.filter(isObject3) : [];
@@ -9537,8 +9579,9 @@ function unknownFieldsError(ids, where, next, missing) {
 // src/use-cases/mandate-check.ts
 var LABEL2 = "mandate check";
 var MARKETS_NEXT = "save the brava_markets answer (detail mode) to a file, exactly as Brava returned it, and pass it as --markets";
-function readMarketsAnswer(reader, path2) {
-  const read = readFlagTextFile(reader, path2, "--markets", { label: LABEL2, next: MARKETS_NEXT });
+var COINS_NEXT = 'save the answer of brava_markets {"facets": ["asset"], "limit": 1} to a file, exactly as Brava returned it, and pass it as --coins';
+function readSavedAnswer(reader, path2, flag, next, shape) {
+  const read = readFlagTextFile(reader, path2, flag, { label: LABEL2, next });
   if (!read.ok) {
     return read;
   }
@@ -9546,8 +9589,8 @@ function readMarketsAnswer(reader, path2) {
     ok: false,
     error: makeError("INVALID_INPUT", {
       message: `${LABEL2} could not read ${path2}: ${reason}.`,
-      missing: ["--markets"],
-      next: MARKETS_NEXT
+      missing: [flag],
+      next
     })
   });
   let json;
@@ -9560,12 +9603,23 @@ function readMarketsAnswer(reader, path2) {
   if (problem !== void 0) {
     return invalid3(problem);
   }
-  const data = json.data;
-  if (!Array.isArray(data.pools)) {
-    return invalid3("no data.pools list");
-  }
-  const asOf = json.meta.asOf;
-  return { ok: true, json, asOfMs: Date.parse(asOf) };
+  const shaped = shape(json);
+  return shaped.ok ? { ok: true, json, value: shaped.value } : invalid3(shaped.reason);
+}
+function readMarketsAnswer(reader, path2) {
+  return readSavedAnswer(reader, path2, "--markets", MARKETS_NEXT, (json) => {
+    const { data, meta } = json;
+    return Array.isArray(data.pools) ? { ok: true, value: Date.parse(meta.asOf) } : { ok: false, reason: "no data.pools list" };
+  });
+}
+function readCoinsAnswer(reader, path2) {
+  return readSavedAnswer(reader, path2, "--coins", COINS_NEXT, (json) => {
+    const parsed = coinsAnswer.safeParse(json);
+    return parsed.success ? { ok: true, value: Object.keys(parsed.data.data.facets.asset) } : {
+      ok: false,
+      reason: "no data.facets.asset object of pool counts, or an empty one"
+    };
+  });
 }
 function runMandateCheck(request, deps) {
   const checked = checkInput(LABEL2, mandateCheckInput, request);
@@ -9581,9 +9635,20 @@ function runMandateCheck(request, deps) {
   if (markets !== void 0 && !markets.ok) {
     return markets.error;
   }
+  const coinsPath = checked.input.coins;
+  const coins = coinsPath === void 0 ? void 0 : readCoinsAnswer(deps.reader, coinsPath);
+  if (coins !== void 0 && !coins.ok) {
+    return coins.error;
+  }
   const raw = read.raw;
   const problems = mandateProblems(raw);
   const fields = raw.fields;
+  if (coins !== void 0 && isPlainObject(fields) && !problems.some((problem) => problem.field === "allowedAssets")) {
+    const coinProblem = coinListProblem(fields.allowedAssets, coins.value);
+    if (coinProblem !== void 0) {
+      problems.push(coinProblem);
+    }
+  }
   const makesPolicy = isPlainObject(fields) && fieldProblems(fields).length === 0;
   if (markets !== void 0 && makesPolicy) {
     const { universe } = toPolicy(fields);
@@ -9603,11 +9668,11 @@ function runMandateCheck(request, deps) {
     }
   }
   return checkOutput(LABEL2, mandateCheckOutput, {
-    schema: "mandate-check.output.v1",
+    schema: "mandate-check.output.v2",
     ok: true,
     valid: problems.length === 0,
     problems,
-    ...markets !== void 0 && makesPolicy ? { feasibility: feasibility(fields, markets.json, markets.asOfMs) } : {}
+    ...markets !== void 0 && makesPolicy ? { feasibility: feasibility(fields, markets.json, markets.value) } : {}
   });
 }
 
