@@ -136,6 +136,15 @@ Treasury Lead the day's data is ready.
      cost, over one year), with `source`. A null value is not known: say "not known", never zero;
    - for MOVE_COST_UNKNOWN: the policy limits what a move may cost and Brava quotes no move cost
      yet, so the review cannot move the money. Never write a cost file and never pass `--cost`;
+   - for BREACH_NOT_WORTH_MOVING (a HOLD): a cap, the High limit or the Low floor is broken, but
+     moving back costs more than the policy's cost or payback limit allows, so the money stays.
+     Say the broken limit, how far over it is, and the cost, as the `flip` gives them;
+   - for TOO_SOON (a HOLD): the minimum days since the last move have not passed. The `flip` may
+     name a broken cap, High limit or Low floor: a broken limit waits for the minimum days too.
+     Say the broken limit, how far over it is, and the date the `flip` gives;
+   - for CURATOR_UNCONFIRMED (a HOLD): a held vault may be curated by a company the policy bans,
+     and Brava does not say who curates it, so the money stays. Pass on the question in the
+     `flip`;
    - `flip`, what would change the answer, when it is not null;
    - for INSUFFICIENT_DATA other than MOVE_COST_UNKNOWN, each item of `missing`;
    - the pools the snapshot left out, from its `notes`;
