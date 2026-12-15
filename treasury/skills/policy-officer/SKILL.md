@@ -74,6 +74,12 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    answer ("maybe", "a bit", "a couple of weeks") is `{"state": "vague", "words": "<their
    words>"}`. A field they decline is `{"state": "skipped", "words": "<their words>"}`. Never put
    in a value the client did not give.
+   A clear new answer to a field already answered, or marked vague, replaces the old one: record
+   it as answered, with the new value and the new words. Vague means no value can be read from
+   the words; a change of mind ("actually, half of that") is not vague.
+   When the client asks for something no field covers, say so at once, name the closest field if
+   there is one, and record the wish in notes only after the client says yes: a note is not
+   checked.
 3. Ask the tool what to ask next:
 
    ```sh
@@ -83,6 +89,8 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
 4. If `done` is false: send the Treasury Lead a short read-back of what you heard, then ONE
    question: the first of the `questions` the tool returned, with its `explanation`. Ask one
    question at a time and nothing else. Go back to step 2 with the answer.
+   In every read-back, mark each answer "checked" or "note only, not checked": the explanation of
+   its question ends with which one, and mandate render labels every line.
 
    For the coins question (`allowedAssets`), ask the Yield Analyst for Brava's coins (its recipe
    "Brava's coins") and offer the client that list, each coin written exactly as Brava gives it,
@@ -125,6 +133,9 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    ```
 
    Go on only when `valid` is true and `feasibility.placed` is true.
+   If the answer has warnings, send the Treasury Lead each message as it came, for the client,
+   before asking for the confirmation. A warning does not block: the client may keep the limit or
+   remove it.
    - If `feasibility.noRoom` is true, tell the Treasury Lead, for the client, before asking for
      confirmation: the split the team would aim at with today's pools has no room under the
      limits (it sits exactly on them), so the holdings will often drift just past a limit. The daily check reports each
@@ -134,9 +145,9 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
      it gains yield, the payback limit (a move back inside a limit usually gains none); else the
      team reports the breach and holds. With neither a cost limit nor (for a move that gains
      yield) a payback limit, each larger drift gets a move back once the minimum days pass (a
-     signature and fees); a payback limit on a move that gains yield waits for a cost quote. When it does not force a move, the
-     minimum gain and the minimum days decide, as in any week. The client may widen a limit, set
-     a cost limit or a larger breach tolerance, or keep them. This is a warning, not a blocker:
+     signature and fees); a cost limit, or a payback limit on a move that gains yield, waits for a cost quote. When it does not force a move, the
+     minimum gain and the minimum days decide, as in any week. The client may widen a limit or
+     set a larger breach tolerance, or keep them. This is a warning, not a blocker:
      going on is allowed. If the client changes any of these, record that answer in
      `interview.json` and go back to step 3: do not ask for the confirmation until the new draft
      is checked. Keeping the limits needs no new check.
@@ -202,6 +213,9 @@ node /workspace/brava/agents/treasury/brava-treasury.mjs mandate check --mandate
   `allowedAssets` replaced, so the new draft keeps the restored content. Then check the new draft
   the same way.
 - Go on to step 4 only when `valid` is true.
+- If the answer has warnings, send the Treasury Lead each message as it came, for the client,
+  before asking for the confirmation. A warning does not block: the client may keep the limit or
+  remove it.
 
 ## Recipe: save a draft
 
@@ -236,6 +250,11 @@ node /workspace/brava/agents/treasury/brava-treasury.mjs mandate check --mandate
 
 ## Recipe: confirm
 
+The client confirms a draft that was already checked, in recipe "the interview" (step 5) or
+recipe "a change or a restore". That check is where warnings go out first: If the answer has
+warnings, send the Treasury Lead each message as it came, for the client, before asking for the
+confirmation. A warning does not block: the client may keep the limit or remove it.
+
 Only when the Treasury Lead passes you the client's own "confirm" for draft `<N>` with its path
 `<changes>`:
 
@@ -251,6 +270,8 @@ Only when the Treasury Lead passes you the client's own "confirm" for draft `<N>
 
 4. Tell the Treasury Lead the version, that it is active, and whether `valid` is true. If it is
    false, send the `problems` as they came.
+   The policy is now saved, so ask for nothing more: if the answer has warnings, send them with
+   the saved version, each message as it came.
 
 If the client answers anything other than "confirm", nothing is saved: go back to the change
 recipe with their words.

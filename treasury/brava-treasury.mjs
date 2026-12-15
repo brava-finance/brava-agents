@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.6. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:ac037d209df75ac1fbddae5b50f9c36c2228c2abaf9f956f0cfb0908a6b05795
+// brava-treasury 0.2.7. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:c438889e6e861498ab8d8463bc9db2f7901cdff734d49792a433674807d7560e
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4335,17 +4335,15 @@ var mandateCheckInputV1 = inputContract("mandate-check", {
   // BRV-3128, added in place (exception 5): a saved brava_markets answer for the feasibility check.
   markets: filePath.describe("A saved brava_markets answer (markets.json).").optional()
 });
-var mandateCheckInput = inputContract(
-  "mandate-check",
-  {
-    mandate: filePath,
-    markets: filePath.describe("A saved brava_markets answer (markets.json).").optional(),
-    coins: filePath.describe(
-      "A saved brava_markets answer with the asset facet (coins.json): Brava's coins over every pool."
-    ).optional()
-  },
-  2
-);
+var mandateCheckFlags = {
+  mandate: filePath,
+  markets: filePath.describe("A saved brava_markets answer (markets.json).").optional(),
+  coins: filePath.describe(
+    "A saved brava_markets answer with the asset facet (coins.json): Brava's coins over every pool."
+  ).optional()
+};
+var mandateCheckInputV2 = inputContract("mandate-check", mandateCheckFlags, 2);
+var mandateCheckInput = inputContract("mandate-check", mandateCheckFlags, 3);
 var mandateFeasibility = external_exports.object({
   placed: external_exports.boolean(),
   eligiblePools: external_exports.number().int().min(0),
@@ -4370,7 +4368,17 @@ var mandateCheckAnswer = {
   feasibility: mandateFeasibility.optional()
 };
 var mandateCheckOutputV1 = outputContract("mandate-check", mandateCheckAnswer);
-var mandateCheckOutput = outputContract("mandate-check", mandateCheckAnswer, 2);
+var mandateCheckOutputV2 = outputContract("mandate-check", mandateCheckAnswer, 2);
+var mandateCheckOutput = outputContract(
+  "mandate-check",
+  {
+    valid: mandateCheckAnswer.valid,
+    problems: mandateCheckAnswer.problems,
+    warnings: external_exports.array(external_exports.object({ field: external_exports.string(), code: external_exports.string(), message: external_exports.string() }).strict()).optional(),
+    feasibility: mandateCheckAnswer.feasibility
+  },
+  3
+);
 var mandateNextInput = inputContract("mandate-next", {
   state: filePath.describe("The interview state file.")
 });
@@ -4938,7 +4946,7 @@ var COMMANDS = [
     words: ["mandate", "check"],
     input: mandateCheckInput,
     output: mandateCheckOutput,
-    version: 2
+    version: 3
   },
   {
     id: "mandate-next",
@@ -5026,6 +5034,8 @@ var CONTRACTS = Object.fromEntries([
   ["decide.output.v1", decideOutput],
   ["mandate-check.input.v1", mandateCheckInputV1],
   ["mandate-check.output.v1", mandateCheckOutputV1],
+  ["mandate-check.input.v2", mandateCheckInputV2],
+  ["mandate-check.output.v2", mandateCheckOutputV2],
   ["move-cost.v1", moveCostV1],
   ["error.v1", errorV1],
   ["mandate.v1", mandateV1],
@@ -5201,7 +5211,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.6";
+var VERSION = "0.2.7";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5216,7 +5226,7 @@ import path2 from "path";
 // data/team.json
 var team_default = {
   ruleCount: 13,
-  rulesCheck: "9ea0bc71",
+  rulesCheck: "6bd4123e",
   roles: [
     {
       role: "lead",
@@ -6274,12 +6284,12 @@ var mandate_catalog_default = {
       group: "caps",
       type: "pct",
       unit: "pct",
-      required: true,
+      required: false,
       checked: "checked",
       dependsOn: null,
       options: null,
       question: "At most what share of the treasury may sit in one protocol?",
-      explanation: "A percentage of the whole treasury, counting every pool of the same protocol together.",
+      explanation: "A percentage of the whole treasury, counting every pool of the same protocol together. Leave it empty for no limit.",
       label: "Most in one protocol"
     },
     {
@@ -6383,10 +6393,11 @@ var mandate_catalog_default = {
       unit: "days",
       required: false,
       checked: "checked",
+      asked: false,
       dependsOn: null,
       options: null,
       question: "At most how many days may a move take to pay for itself?",
-      explanation: "A move has a one-off cost. The extra yield pays it back over time; a move that takes longer than this is not made, even to fix a broken cap, High limit or Low floor. A forbidden holding, such as a banned protocol, is still moved. To fix a broken cap, High limit or Low floor, the payback limit applies only when the move gains yield. Brava does not quote move costs yet, so while this is set such a move waits for a quote.",
+      explanation: "A move has a one-off cost. The extra yield pays it back over time; a move that takes longer than this is not made, even to fix a broken cap, High limit or Low floor. A forbidden holding, such as a banned protocol, is still moved. To fix a broken cap, High limit or Low floor, the payback limit applies only when the move gains yield. Brava quotes no move cost yet, so the interview asks this only to correct a value you gave; while it is set the team does not move for a better yield, nor back inside a broken limit when that move gains yield.",
       label: "Longest payback in days"
     },
     {
@@ -6396,10 +6407,11 @@ var mandate_catalog_default = {
       unit: "pct",
       required: false,
       checked: "checked",
+      asked: false,
       dependsOn: null,
       options: null,
       question: "At most what one-off cost may a move have, as a share of the strategy it moves?",
-      explanation: "A percentage of the strategy's value, for example 0.1% is 100 dollars on a strategy worth 100,000. A dearer move is not made, even to fix a broken cap, High limit or Low floor. A forbidden holding, such as a banned protocol, is still moved. Brava does not quote move costs yet, so while this is set a move waits for a quote.",
+      explanation: "A percentage of the strategy's value, for example 0.1% is 100 dollars on a strategy worth 100,000. A dearer move is not made, even to fix a broken cap, High limit or Low floor. A forbidden holding, such as a banned protocol, is still moved. Brava quotes no move cost yet, so the interview asks this only to correct a value you gave; while it is set the team does not move for a better yield, nor back inside a broken limit.",
       label: "Highest cost of a move"
     },
     {
@@ -6451,7 +6463,7 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "Anything else the team should know?",
-      explanation: "Notes are kept with the policy and shown to the team. They are recorded, not checked.",
+      explanation: "Notes are kept with the policy and shown to the team.",
       label: "Notes"
     }
   ]
@@ -6483,6 +6495,8 @@ var catalogFieldV1 = external_exports.object({
   unit: external_exports.string().nullable(),
   required: external_exports.boolean(),
   checked: external_exports.enum(["checked", "recorded"]),
+  /** BRV-3160: false = the interview never asks it (a value given anyway is kept); absent = asked. */
+  asked: external_exports.boolean().optional(),
   dependsOn: external_exports.string().nullable(),
   options: external_exports.array(fieldOption).nullable(),
   question: external_exports.string().min(1),
@@ -7109,7 +7123,7 @@ function toPolicy(fields) {
     },
     caps: {
       pool: { any: fields.maxPerPoolPct },
-      protocol: { any: fields.maxPerProtocolPct },
+      ...typeof fields.maxPerProtocolPct === "number" ? { protocol: { any: fields.maxPerProtocolPct } } : {},
       ...chain ? { chain } : {},
       ...asset ? { asset } : {}
     },
@@ -9710,6 +9724,9 @@ function blockingLimits(fields, pools) {
   }
   for (const field of ["maxPerPoolPct", "maxPerProtocolPct"]) {
     const value = fields[field];
+    if (typeof value !== "number") {
+      continue;
+    }
     const found = lowestUp(capHundredths(value), FULL, (h) => places({ [field]: h / 100 }));
     add(field, value, found === void 0 ? void 0 : found / 100);
   }
@@ -9751,6 +9768,30 @@ function feasibility(fields, marketsJson, nowMs) {
     blocking: current.placed ? [] : blockingLimits(fields, pools),
     noRoom: current.placed && !current.keepsRoom()
   };
+}
+
+// src/core/mandate-warnings.ts
+var MOVE_COST_FIELDS = [
+  { id: "maxPaybackDays", unit: "days", gains: " when that move gains yield" },
+  { id: "maxMoveCostPct", unit: "%", gains: "" }
+];
+function mandateWarnings(fields) {
+  const warnings = [];
+  for (const { id, unit, gains } of MOVE_COST_FIELDS) {
+    const value = fields[id];
+    const field = catalogField(id);
+    if (typeof value !== "number" || field === void 0 || fieldRule(field, value) !== void 0) {
+      continue;
+    }
+    const label = field.label;
+    const shown2 = unit === "%" ? `${String(value)}%` : `${String(value)} days`;
+    warnings.push({
+      field: id,
+      code: "MOVE_COST_NOT_QUOTED",
+      message: `${label} is set (${shown2}), but Brava does not quote what a move costs yet. While it is set, the team does not move the money for a better yield, nor back inside a broken cap, High limit or Low floor${gains}; only a forbidden holding still moves, when the policy says a broken limit forces a move. To let the team move, ask to remove this limit and any other move-cost limit.`
+    });
+  }
+  return warnings;
 }
 
 // src/use-cases/shared/path-files.ts
@@ -9897,11 +9938,13 @@ function runMandateCheck(request, deps) {
       });
     }
   }
+  const warnings = isPlainObject(fields) ? mandateWarnings(fields) : [];
   return checkOutput(LABEL2, mandateCheckOutput, {
-    schema: "mandate-check.output.v2",
+    schema: "mandate-check.output.v3",
     ok: true,
     valid: problems.length === 0,
     problems,
+    ...warnings.length > 0 ? { warnings } : {},
     ...markets !== void 0 && makesPolicy ? { feasibility: feasibility(fields, markets.json, markets.value) } : {}
   });
 }
@@ -9972,6 +10015,9 @@ function verdictOf(field, state) {
   if (given.state === "answered") {
     return answeredVerdict(field, given, allowed);
   }
+  if (field.asked === false) {
+    return { kind: "done" };
+  }
   if (given.state === "vague") {
     const question = given.words === void 0 ? field.question : `${field.question} You said: "${given.words}".`;
     return { kind: "ask", tier: 1, question };
@@ -9980,6 +10026,10 @@ function verdictOf(field, state) {
     return { kind: "done" };
   }
   return { kind: "ask", tier: field.required ? 2 : 3, question: field.question };
+}
+function explanationOf(field) {
+  const tail = field.checked === "checked" ? "This answer is checked." : "This answer is a note only, not checked.";
+  return `${field.explanation} ${tail}`;
 }
 function interviewProgress(state) {
   const asked = [];
@@ -9993,7 +10043,7 @@ function interviewProgress(state) {
       asked.push({
         field: field.id,
         question: verdict2.question,
-        explanation: field.explanation,
+        explanation: explanationOf(field),
         tier: verdict2.tier
       });
     }
@@ -10363,7 +10413,7 @@ var listOrNone = (items, sep) => items.length === 0 ? "none" : items.join(sep);
 function valueText(field, value, fields) {
   const singleNumber = field.type === "usd" || field.type === "pct" || field.type === "pp" || field.type === "days";
   if (singleNumber && (value === null || value === void 0)) {
-    return field.id === "breachTolerancePp" ? `${String(HEADROOM_PP)} percentage points (the default)` : "none";
+    return field.id === "breachTolerancePp" ? `${String(HEADROOM_PP)} percentage points (the default)` : "no limit";
   }
   switch (field.type) {
     case "assetList":
@@ -10443,7 +10493,7 @@ function originText(value) {
 }
 function riskRulesLines(field, value) {
   if (value === void 0 || value === null || isEmptyRiskRules(value)) {
-    return [`${labelOf(field)}: none.`];
+    return [`${field.label} (checked): none.`];
   }
   const rules = value;
   const missing = rules.unknownData === "high" ? "the pool counts as High" : "the pool gets no money";
@@ -10451,10 +10501,11 @@ function riskRulesLines(field, value) {
     const limits3 = rules.rules[rule.id];
     return limits3 === void 0 ? [] : [ruleLine(rule, limits3)];
   });
-  return [`${labelOf(field)} (${originText(rules)}; missing data: ${missing}):`, ...lines];
+  const label = labelOf(field).replace(/\)$/, "");
+  return [`${label}; ${originText(rules)}; missing data: ${missing}):`, ...lines];
 }
 function labelOf(field) {
-  return field.checked === "recorded" ? `${field.label} (recorded, not checked)` : field.label;
+  return field.checked === "recorded" ? `${field.label} (note only, not checked)` : `${field.label} (checked)`;
 }
 function notesLines(field, notes) {
   if (notes.length === 0) {
