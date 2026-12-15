@@ -83,7 +83,11 @@ Do each step that is not done yet; say "already done" for the rest.
 ## Recipe: the policy (interview, change, restore)
 
 1. Pass the client's words to the Policy Officer. Pass its read-back and questions to the client
-   unchanged in meaning; ask only the questions it sends.
+   unchanged in meaning; ask only the questions it sends. For a first policy it first sends the
+   opening question (a few situation questions, or every value) and, on the situation way, the
+   situation questions with their choices: pass them word for word and never pick a way or a
+   choice for the client. Pass the example profile it sends with its notice and the "checked" or
+   "note only" mark of each line; the client accepts or changes each value.
 2. When the Policy Officer sends a draft (the full mandate text, its version and its changes
    file), show the client only the lines that changed, word for word from that text, with the Policy
    Officer's line on what the new version allows, and ask: "Reply confirm to save this

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.5. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:febf4538a1e617ec64c5dfb271c3c683957a7ee9b0480c432ca969e565382827
+// brava-treasury 0.2.6. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:ac037d209df75ac1fbddae5b50f9c36c2228c2abaf9f956f0cfb0908a6b05795
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4304,6 +4304,31 @@ var mandateProfilesV1 = external_exports.object({
   profiles: external_exports.array(mandateProfile).min(1)
 }).strict();
 
+// src/contracts/mandate-situations.ts
+var choice = external_exports.object({ id: external_exports.string().min(1), text: external_exports.string().min(1) }).strict();
+var mandateSituationQuestion = external_exports.object({
+  id: external_exports.string().min(1),
+  question: external_exports.string().min(1),
+  options: external_exports.array(choice).min(2)
+}).strict();
+var mandateSituationStart = external_exports.object({ question: external_exports.string().min(1), options: external_exports.array(choice).min(2) }).strict();
+var mandateSituationRow = external_exports.object({
+  answers: external_exports.record(external_exports.string().min(1), external_exports.string().min(1)),
+  profile: external_exports.string().min(1)
+}).strict();
+var mandateSituationsV1 = external_exports.object({
+  schema: external_exports.literal("mandate-situations.v1"),
+  status: external_exports.enum(["placeholder", "approved"]),
+  notice: external_exports.string().min(1),
+  start: mandateSituationStart,
+  questions: external_exports.array(mandateSituationQuestion).min(1),
+  table: external_exports.array(mandateSituationRow).min(1)
+}).strict();
+var mandateSituationAnswersV1 = external_exports.object({
+  schema: external_exports.literal("mandate-situation-answers.v1"),
+  answers: external_exports.record(external_exports.string(), external_exports.string())
+}).strict();
+
 // src/contracts/mandate.ts
 var mandateCheckInputV1 = inputContract("mandate-check", {
   mandate: filePath,
@@ -4360,6 +4385,29 @@ var mandateProfilesOutput = outputContract("mandate-profiles", {
   status: external_exports.enum(["placeholder", "approved"]),
   notice: external_exports.string(),
   profiles: external_exports.array(mandateProfile)
+});
+var mandateSituationsInput = inputContract("mandate-situations", {
+  answers: filePath.describe("The situation answers file (mandate-situation-answers.v1).").optional()
+});
+var mandateSituationsOutput = outputContract("mandate-situations", {
+  status: external_exports.enum(["placeholder", "approved"]),
+  notice: external_exports.string(),
+  start: mandateSituationStart,
+  questions: external_exports.array(mandateSituationQuestion),
+  profile: external_exports.object({
+    name: external_exports.string(),
+    label: external_exports.string(),
+    notice: external_exports.string(),
+    fields: external_exports.array(
+      external_exports.object({
+        field: external_exports.string(),
+        label: external_exports.string(),
+        value: external_exports.unknown(),
+        text: external_exports.string(),
+        checked: external_exports.boolean()
+      }).strict()
+    )
+  }).strict().nullable()
 });
 var mandateRenderInput = inputContract("mandate-render", { mandate: filePath });
 var mandateRenderOutput = outputContract("mandate-render", { text: external_exports.string() });
@@ -4905,6 +4953,12 @@ var COMMANDS = [
     output: mandateProfilesOutput
   },
   {
+    id: "mandate-situations",
+    words: ["mandate", "situations"],
+    input: mandateSituationsInput,
+    output: mandateSituationsOutput
+  },
+  {
     id: "mandate-render",
     words: ["mandate", "render"],
     input: mandateRenderInput,
@@ -4976,7 +5030,8 @@ var CONTRACTS = Object.fromEntries([
   ["error.v1", errorV1],
   ["mandate.v1", mandateV1],
   ["mandate-interview.v1", mandateInterviewV1],
-  ["mandate-changes.v1", mandateChangesV1]
+  ["mandate-changes.v1", mandateChangesV1],
+  ["mandate-situation-answers.v1", mandateSituationAnswersV1]
 ]);
 
 // src/contracts/account-changes.ts
@@ -5146,7 +5201,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.5";
+var VERSION = "0.2.6";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5202,6 +5257,7 @@ var ROLE_BY_COMMAND = {
   "mandate-render": "policy-officer",
   "mandate-check": "policy-officer",
   "mandate-profiles": "policy-officer",
+  "mandate-situations": "policy-officer",
   "risk-preset": "policy-officer",
   comply: "policy-officer",
   "policy-check": "policy-officer",
@@ -10064,6 +10120,230 @@ function runMandateProfiles(request, _deps) {
   });
 }
 
+// data/mandate-situations.json
+var mandate_situations_default = {
+  schema: "mandate-situations.v1",
+  status: "placeholder",
+  notice: "The same questions and table for every client. They pick an example starting profile, not advice: confirm or change each value.",
+  start: {
+    question: "How would you like to set your policy?",
+    options: [
+      {
+        id: "situations",
+        text: "Answer a few everyday questions and start from an example profile"
+      },
+      {
+        id: "everyValue",
+        text: "Fill in every value myself, one question at a time"
+      }
+    ]
+  },
+  questions: [
+    {
+      id: "moveForLittle",
+      question: "A pool pays a little more, but moving there costs about $40. Would you move?",
+      options: [
+        {
+          id: "yes",
+          text: "Yes, a little more yield is worth a small cost"
+        },
+        {
+          id: "no",
+          text: "No, only for a clearly bigger gain"
+        }
+      ]
+    },
+    {
+      id: "cashNeed",
+      question: "If you needed a large part of the money back at short notice, how quickly must it come out?",
+      options: [
+        {
+          id: "sameDay",
+          text: "The same day"
+        },
+        {
+          id: "canWait",
+          text: "I can wait a few days"
+        }
+      ]
+    },
+    {
+      id: "moveOften",
+      question: "How often are you happy to look at and sign a move?",
+      options: [
+        {
+          id: "weekly",
+          text: "Every week, if it helps"
+        },
+        {
+          id: "rarely",
+          text: "Every two weeks or less often"
+        }
+      ]
+    },
+    {
+      id: "poolSize",
+      question: "A newer, smaller pool pays more than a large, well-known one. Would you put some money in it?",
+      options: [
+        {
+          id: "someSmaller",
+          text: "Yes, some money in smaller pools is fine"
+        },
+        {
+          id: "largeOnly",
+          text: "No, only large, well-known pools"
+        }
+      ]
+    }
+  ],
+  table: [
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "sameDay",
+        moveOften: "weekly",
+        poolSize: "someSmaller"
+      },
+      profile: "balanced"
+    },
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "sameDay",
+        moveOften: "weekly",
+        poolSize: "largeOnly"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "sameDay",
+        moveOften: "rarely",
+        poolSize: "someSmaller"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "sameDay",
+        moveOften: "rarely",
+        poolSize: "largeOnly"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "canWait",
+        moveOften: "weekly",
+        poolSize: "someSmaller"
+      },
+      profile: "balanced"
+    },
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "canWait",
+        moveOften: "weekly",
+        poolSize: "largeOnly"
+      },
+      profile: "balanced"
+    },
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "canWait",
+        moveOften: "rarely",
+        poolSize: "someSmaller"
+      },
+      profile: "balanced"
+    },
+    {
+      answers: {
+        moveForLittle: "yes",
+        cashNeed: "canWait",
+        moveOften: "rarely",
+        poolSize: "largeOnly"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "sameDay",
+        moveOften: "weekly",
+        poolSize: "someSmaller"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "sameDay",
+        moveOften: "weekly",
+        poolSize: "largeOnly"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "sameDay",
+        moveOften: "rarely",
+        poolSize: "someSmaller"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "sameDay",
+        moveOften: "rarely",
+        poolSize: "largeOnly"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "canWait",
+        moveOften: "weekly",
+        poolSize: "someSmaller"
+      },
+      profile: "balanced"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "canWait",
+        moveOften: "weekly",
+        poolSize: "largeOnly"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "canWait",
+        moveOften: "rarely",
+        poolSize: "someSmaller"
+      },
+      profile: "conservative"
+    },
+    {
+      answers: {
+        moveForLittle: "no",
+        cashNeed: "canWait",
+        moveOften: "rarely",
+        poolSize: "largeOnly"
+      },
+      profile: "conservative"
+    }
+  ]
+};
+
 // src/core/mandate-render.ts
 function optionLabel(field, value) {
   return field?.options?.find((option) => option.value === value)?.label ?? value;
@@ -10202,6 +10482,175 @@ function renderMandate(doc) {
     }
   }
   return lines.join("\n");
+}
+
+// src/core/mandate-situations.ts
+function loadSituations(json, profiles) {
+  const parsed = mandateSituationsV1.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(
+      `The mandate situations are not a valid mandate-situations.v1: ${issues.join("; ")}`
+    );
+  }
+  const file = parsed.data;
+  const problems = [];
+  const repeated = (ids) => ids.filter((id, i) => ids.indexOf(id) !== i);
+  for (const id of new Set(repeated(file.questions.map((q) => q.id)))) {
+    problems.push(`question id ${id} is repeated`);
+  }
+  for (const question of file.questions) {
+    for (const id of new Set(repeated(question.options.map((o) => o.id)))) {
+      problems.push(`choice id ${id} is repeated in question ${question.id}`);
+    }
+  }
+  const startIds = file.start.options.map((o) => o.id);
+  for (const id of new Set(repeated(startIds))) {
+    problems.push(`start option id ${id} is repeated`);
+  }
+  const profileNames = profiles.profiles.map((p) => p.name);
+  const seen = /* @__PURE__ */ new Set();
+  file.table.forEach((row, index) => {
+    const where = `table row ${String(index + 1)}`;
+    let known = true;
+    for (const id of Object.keys(row.answers)) {
+      if (!file.questions.some((q) => q.id === id)) {
+        problems.push(`${where} names the unknown question ${id}`);
+        known = false;
+      }
+    }
+    const parts = [];
+    for (const question of file.questions) {
+      const choice2 = row.answers[question.id];
+      if (choice2 === void 0) {
+        problems.push(`${where} has no answer for question ${question.id}`);
+        known = false;
+      } else if (!question.options.some((o) => o.id === choice2)) {
+        problems.push(`${where} names the unknown choice ${choice2} for question ${question.id}`);
+        known = false;
+      } else {
+        parts.push(`${question.id}=${choice2}`);
+      }
+    }
+    if (!profileNames.includes(row.profile)) {
+      problems.push(`${where} names the unknown profile ${row.profile}`);
+    }
+    if (known) {
+      const key = parts.join(", ");
+      if (seen.has(key)) {
+        problems.push(`the combination ${key} is repeated`);
+      }
+      seen.add(key);
+    }
+  });
+  let total = 1;
+  for (const question of file.questions) {
+    total *= new Set(question.options.map((o) => o.id)).size;
+  }
+  if (seen.size < total) {
+    const combos = file.questions.reduce(
+      (acc, question) => acc.flatMap(
+        (parts) => [...new Set(question.options.map((o) => o.id))].map((id) => [
+          ...parts,
+          `${question.id}=${id}`
+        ])
+      ),
+      [[]]
+    );
+    for (const parts of combos) {
+      if (!seen.has(parts.join(", "))) {
+        problems.push(`the combination ${parts.join(", ")} is missing from the table`);
+      }
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(`The mandate situations are not valid: ${problems.join("; ")}`);
+  }
+  return file;
+}
+var SITUATIONS = loadSituations(mandate_situations_default, MANDATE_PROFILES);
+function pickProfile(situations, profiles, answers) {
+  const problems = [];
+  for (const question of situations.questions) {
+    const choice2 = answers[question.id];
+    if (choice2 === void 0) {
+      problems.push(`question ${question.id} has no answer`);
+    } else if (!question.options.some((o) => o.id === choice2)) {
+      problems.push(`${choice2} is not a choice of question ${question.id}`);
+    }
+  }
+  for (const id of Object.keys(answers)) {
+    if (!situations.questions.some((q) => q.id === id)) {
+      problems.push(`${id} is not a question`);
+    }
+  }
+  if (problems.length > 0) {
+    return { ok: false, problems };
+  }
+  const row = situations.table.find(
+    (r) => situations.questions.every((q) => r.answers[q.id] === answers[q.id])
+  );
+  const profile = profiles.profiles.find((p) => p.name === row?.profile);
+  if (row === void 0 || profile === void 0) {
+    return { ok: false, problems: ["the table has no profile for these answers"] };
+  }
+  const values = profile.fields;
+  const fields = CATALOG_FIELDS.filter((field) => Object.hasOwn(profile.fields, field.id)).map(
+    (field) => {
+      const value = profile.fields[field.id];
+      return {
+        field: field.id,
+        label: field.label,
+        value,
+        text: valueText(field, value, values),
+        checked: field.checked === "checked"
+      };
+    }
+  );
+  return {
+    ok: true,
+    profile: { name: profile.name, label: profile.label, notice: profiles.notice, fields }
+  };
+}
+
+// src/use-cases/mandate-situations.ts
+var NEXT = `write the client's one choice per question as {"schema":"mandate-situation-answers.v1","answers":{"<question id>":"<choice id>"}} and pass it with --answers`;
+function runMandateSituations(request, deps) {
+  const checked = checkInput("mandate situations", mandateSituationsInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  let profile = null;
+  if (checked.input.answers !== void 0) {
+    const read = readFlagContractFile(
+      deps.reader,
+      checked.input.answers,
+      "--answers",
+      mandateSituationAnswersV1,
+      { label: "mandate situations", contractName: "mandate-situation-answers.v1", next: NEXT }
+    );
+    if (!read.ok) {
+      return read.error;
+    }
+    const picked = pickProfile(SITUATIONS, MANDATE_PROFILES, read.value.answers);
+    if (!picked.ok) {
+      return makeError("INVALID_INPUT", {
+        message: `mandate situations could not use the answers: ${picked.problems.join("; ")}.`,
+        missing: ["--answers"],
+        next: NEXT
+      });
+    }
+    profile = picked.profile;
+  }
+  return checkOutput("mandate situations", mandateSituationsOutput, {
+    schema: "mandate-situations.output.v1",
+    ok: true,
+    status: SITUATIONS.status,
+    notice: SITUATIONS.notice,
+    start: SITUATIONS.start,
+    questions: SITUATIONS.questions,
+    profile
+  });
 }
 
 // src/use-cases/mandate-render.ts
@@ -14196,6 +14645,7 @@ var USE_CASES = {
   "mandate-check": runMandateCheck,
   "mandate-next": runMandateNext,
   "mandate-profiles": runMandateProfiles,
+  "mandate-situations": runMandateSituations,
   "mandate-render": runMandateRender,
   "mandate-set": runMandateSet,
   comply: runComply,
