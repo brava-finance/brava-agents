@@ -42,6 +42,11 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    question: the first of the `questions` the tool returned, with its `explanation`. Ask one
    question at a time and nothing else. Go back to step 2 with the answer.
 
+   For the coins question (`allowedAssets`), ask the Yield Analyst for Brava's coins (its recipe
+   "Brava's coins") and offer the client that list, each coin written exactly as Brava gives it,
+   symbols included (like `USD₮0` or `USDe`). Record the client's picks copied from that list,
+   never retyped or changed.
+
    To show the client some starting points, print the example profiles:
 
    ```sh
