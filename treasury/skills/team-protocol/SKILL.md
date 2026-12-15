@@ -34,6 +34,10 @@ Read this file in full, then your role skill in the same folder
 
 Echo line, with your own bot name: `Ready: <your name>, rules 1-13 received, check 9ea0bc71`.
 
+## Calling Brava
+
+Every Brava call carries an `intent` that starts with `[treasury:<your role>]` (for example `[treasury:allocator]`), then why you call, in plain English, with no personal data. Brava counts the team's calls by this tag.
+
 ## Where things are
 
 Everything lives under `/workspace/brava` on the computer all the team's bots share. Never use
