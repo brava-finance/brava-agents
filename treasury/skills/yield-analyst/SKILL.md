@@ -77,6 +77,17 @@ The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, 
    node /workspace/brava/agents/treasury/brava-treasury.mjs facts --snapshot <folder>/snapshot.json --out <folder>/facts.json
    ```
 
+## Recipe: Brava's coins
+
+When the Policy Officer asks for Brava's coins (the policy interview), call:
+
+```text
+brava_markets {"workspaceId": "<workspace id>", "facets": ["asset"], "limit": 1}
+```
+
+Send the Policy Officer the names of `data.facets.asset`, each exactly as written there, symbols
+and case included (like `USD₮0` or `USDe`). They count every pool Brava has, not only the page.
+
 ## Recipe: the day's data (daily routine)
 
 Run "fetch and snapshot into a folder" with `<folder>` = `/workspace/brava/in/<day>`. Tell the

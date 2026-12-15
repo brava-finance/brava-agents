@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.1. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:635f0c9e0b74638e45350fb4751748a682a0c17c656fdbf986c5eac6598fd4fd
+// brava-treasury 0.2.2. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:a591686aa7e8bbde228ff2cc9b28cfa615c993af15272dd45fb1b4920351164f
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -5124,7 +5124,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.1";
+var VERSION = "0.2.2";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5328,8 +5328,11 @@ function round4(x) {
   return Math.round(x * 1e4) / 1e4;
 }
 function includesNoCase(list, value) {
-  const wanted = value.toLowerCase();
-  return list.some((entry) => entry.toLowerCase() === wanted);
+  const wanted = foldCase(value);
+  return list.some((entry) => foldCase(entry) === wanted);
+}
+function foldCase(text2) {
+  return text2.normalize("NFC").toLowerCase();
 }
 function protocolBanned(banned, slug) {
   const family = protocolFamily(slug);
@@ -5357,7 +5360,7 @@ function groupOf(dimension, key) {
   if (dimension === "protocol") {
     return aliasOwner(key) ?? protocolFamily(key);
   }
-  return key.toLowerCase();
+  return foldCase(key);
 }
 function riskGradeOf(policy, pool) {
   if (policy.risk === void 0) {
@@ -5909,7 +5912,7 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "Which coins may the treasury hold?",
-      explanation: "Only pools of these coins are used. Write each coin as Brava shows it, like USDC.",
+      explanation: "Only pools of these coins are used. Pick each coin from Brava's list, written exactly as Brava shows it, like USDC or USD\u20AE0.",
       label: "Coins allowed"
     },
     {
@@ -6470,7 +6473,7 @@ function highCapRule(label, value) {
 }
 
 // src/core/mandate-fields.ts
-var ASSET = /^[A-Z0-9.]{2,12}$/;
+var ASSET = /^[^\s\p{Cc}]{1,32}$/u;
 var ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -6511,10 +6514,10 @@ function assetListRule(field, items) {
   if (bad !== void 0) {
     return {
       code: "OUT_OF_RANGE",
-      message: `${field.label}: "${bad}" is not a coin code (2 to 12 capital letters, digits or dots, like USDC).`
+      message: `${field.label}: "${bad}" is not a coin name (1 to 32 characters, no spaces, written exactly as Brava shows it, like USDC or USD\u20AE0).`
     };
   }
-  const repeat = firstRepeat(items, (item) => item);
+  const repeat = firstRepeat(items, foldCase);
   return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
 }
 function chainListRule(field, items) {
@@ -6529,7 +6532,7 @@ function chainListRule(field, items) {
       message: `${field.label}: "${bad}" is not one of ${values.join(", ")}.`
     };
   }
-  const repeat = firstRepeat(items, (item) => item);
+  const repeat = firstRepeat(items, foldCase);
   return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: "${repeat}" is listed twice.` };
 }
 function textListRule(field, items, noRepeats) {
@@ -6574,7 +6577,11 @@ function capMapRule(field, caps, allowed) {
       message: `${field.label}: ${outside[0]} must be more than 0% and at most 100%; got ${String(outside[1])}.`
     };
   }
-  const notAllowed = entries.find(([key]) => !allowed.includes(key));
+  const repeat = firstRepeat(entries, ([key]) => foldCase(key));
+  if (repeat !== void 0) {
+    return { code: "DUPLICATE", message: `${field.label}: ${repeat[0]} has two limits.` };
+  }
+  const notAllowed = entries.find(([key]) => !includesNoCase(allowed, key));
   return notAllowed === void 0 ? void 0 : {
     code: "NOT_ALLOWED",
     message: `${field.label}: ${notAllowed[0]} is not in the allowed list.`
@@ -11471,6 +11478,7 @@ var CP1252_EXTRAS = [
 ];
 var WIN_ANSI_BY_CODE_POINT = new Map(CP1252_EXTRAS);
 var MINUS_SIGN = 8722;
+var PLAIN_LETTER = /* @__PURE__ */ new Map([[8366, "T"]]);
 function toWinAnsi(text2) {
   let out = "";
   for (const char of text2) {
@@ -11481,6 +11489,8 @@ function toWinAnsi(text2) {
       out += char;
     } else if (cp === MINUS_SIGN) {
       out += "-";
+    } else if (PLAIN_LETTER.has(cp)) {
+      out += PLAIN_LETTER.get(cp);
     } else if (cp >= 160 && cp <= 255) {
       out += char;
     } else {
