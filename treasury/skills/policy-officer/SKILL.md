@@ -210,12 +210,41 @@ node /workspace/brava/agents/treasury/brava-treasury.mjs mandate check --mandate
   file has `"set": {"allowedAssets": [<the coins, copied from that list>]}`. When the refused
   draft came from a `restore`, the `set` holds every field of the `fields` of
   `/workspace/brava/mandate-versions/v<N>.json`, exactly as written there, with only
-  `allowedAssets` replaced, so the new draft keeps the restored content. Then check the new draft
+  `allowedAssets` replaced (and a `maxPerAssetPct` key for the replaced coin renamed to the picked
+  coin, its value kept; when the picked coin already has its own key there, ask the client which
+  limit to keep before you make the draft), so the new draft keeps the restored content. Then check the new draft
   the same way.
 - Go on to step 4 only when `valid` is true.
 - If the answer has warnings, send the Treasury Lead each message as it came, for the client,
   before asking for the confirmation. A warning does not block: the client may keep the limit or
   remove it.
+
+## Recipe: a restored policy
+
+The Treasury Lead asks for it at "start" when the install brought the policy back from the earlier
+team. `<N>` is the `version` of `/workspace/brava/mandate.json`. The file
+`/workspace/brava/mandate-versions/v<N>.json` comes back with the policy; if it is missing, copy
+the policy there first, byte for byte, as it is the same version:
+`mkdir -p /workspace/brava/mandate-versions && cp /workspace/brava/mandate.json /workspace/brava/mandate-versions/v<N>.json`.
+
+1. Ask the Yield Analyst for Brava's coins (its recipe "Brava's coins" saves
+   `/workspace/brava/coins.json`, fresh).
+2. Run the coin check of recipe "a change or a restore", its command line exactly as written
+   there, with this `<N>`. If the answer has `"ok": false` naming `--coins`, ask the Yield Analyst
+   for Brava's coins again, then run the check again.
+3. If `valid` is true, render version `<N>` with the command line of recipe "save a draft", step 3,
+   and send the Treasury Lead the full `text`, unchanged, and say it is the restored active
+   policy, version `<N>`: no "confirm" is needed, because its content is unchanged and the client
+   already confirmed it. Never a summary.
+4. If `valid` is false, send the Treasury Lead the `problems` as they came. A problem with code
+   `NOT_A_BRAVA_COIN` names a coin Brava does not have and lists Brava's coins: the client picks
+   the coin from that list, and you make a draft as recipe "a change or a restore" says for a
+   refused restore (its `set` holds every field of the `fields` of
+   `/workspace/brava/mandate-versions/v<N>.json`, exactly as written there, with only
+   `allowedAssets` replaced, and, when `maxPerAssetPct` has a key for the replaced coin, that key
+   renamed to the coin the client picked with its value kept; when the picked coin already has its
+   own key there, ask the client which limit to keep before you make the draft). Check it and send it as that recipe
+   says: it is saved only after the client's "confirm".
 
 ## Recipe: save a draft
 

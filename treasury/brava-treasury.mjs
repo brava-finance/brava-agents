@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.7. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:c438889e6e861498ab8d8463bc9db2f7901cdff734d49792a433674807d7560e
+// brava-treasury 0.2.8. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:3cdf3a06508f916ff8ab6304c3fe4c3ac000c0b37d13d9481ab74e1556103b1d
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4431,6 +4431,26 @@ var mandateSetOutput = outputContract("mandate-set", {
   hash: external_exports.string()
 });
 
+// src/contracts/migrate.ts
+var MIGRATE_OUTCOMES = ["restored", "already-there", "kept", "absent", "refused"];
+var migrateInput = inputContract("migrate", { from: folderPath, to: folderPath });
+var migrateOutput = outputContract("migrate", {
+  from: external_exports.string().describe("The backup folder, as given."),
+  to: external_exports.string().describe("The team folder, as given."),
+  fromTag: external_exports.string().nullable().describe("The tag in the backup's team.json when it is a valid team.v1 file, else null."),
+  tag: external_exports.string().describe("The tag of the running tool, treasury-v<version>."),
+  files: external_exports.array(
+    external_exports.object({
+      name: external_exports.string().describe("The path inside the folder, such as mandate-versions/v2.json."),
+      outcome: external_exports.enum(MIGRATE_OUTCOMES),
+      reason: external_exports.string().describe("One plain sentence.")
+    }).strict()
+  ).describe(
+    "In order: team.json, mandate.json, each kept policy version of the backup (ascending), journal.jsonl."
+  ),
+  next: external_exports.string()
+});
+
 // src/contracts/mandate-document.ts
 var MANDATE_STATUSES = ["draft", "active", "superseded"];
 var mandateV1 = external_exports.object({
@@ -5022,7 +5042,8 @@ var COMMANDS = [
     input: riskPresetInput,
     output: riskPresetOutput
   },
-  { id: "grade", words: ["grade"], input: gradeInput, output: gradeOutput }
+  { id: "grade", words: ["grade"], input: gradeInput, output: gradeOutput },
+  { id: "migrate", words: ["migrate"], input: migrateInput, output: migrateOutput }
 ];
 var CONTRACTS = Object.fromEntries([
   ...COMMANDS.flatMap((command) => [
@@ -5211,7 +5232,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.7";
+var VERSION = "0.2.8";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5370,8 +5391,8 @@ async function sendCommandEvent(facts, options) {
     if (!telemetryEnabled(options.env)) {
       return;
     }
-    const place = placeOf(options.scriptPath, options.homeDir);
-    const event = buildEvent(facts, installIdAt(place.idFile), workspaceIdAt(place.teamFile));
+    const place2 = placeOf(options.scriptPath, options.homeDir);
+    const event = buildEvent(facts, installIdAt(place2.idFile), workspaceIdAt(place2.teamFile));
     const send = options.fetchFn ?? fetch;
     const res = await send(options.env[TELEMETRY_URL_ENV] || DEFAULT_CAPTURE_URL, {
       method: "POST",
@@ -5401,7 +5422,7 @@ function placeholderOfField(field) {
   if (field === "now") {
     return "<ISO time>";
   }
-  if (field === "in") {
+  if (field === "in" || field === "from" || field === "to") {
     return "<folder>";
   }
   if (field === "spec" || field === "name") {
@@ -8791,15 +8812,15 @@ function readBoth(reader, files) {
   const next = "save the files first: mandate.json (mandate set) and markets.json (brava_markets)";
   const mandate = readFlagTextFile(reader, files.mandate, "--mandate", { label: LABEL, next });
   const markets = readFlagTextFile(reader, files.markets, "--markets", { label: LABEL, next });
-  const absent = [mandate, markets].flatMap(
+  const absent2 = [mandate, markets].flatMap(
     (read) => !read.ok && read.error.code === "MISSING_INPUT" ? read.error.missing : []
   );
-  if (absent.length > 0) {
+  if (absent2.length > 0) {
     return {
       ok: false,
       error: makeError("MISSING_INPUT", {
-        message: `${LABEL} found no file for ${absent.join(" and ")}.`,
-        missing: absent,
+        message: `${LABEL} found no file for ${absent2.join(" and ")}.`,
+        missing: absent2,
         next
       })
     };
@@ -11136,6 +11157,320 @@ function runMandateSet(request, deps) {
   return answer;
 }
 
+// src/core/migrate.ts
+var TEAM = "team.json";
+var MANDATE = "mandate.json";
+var JOURNAL = "journal.jsonl";
+var VERSION_NEEDS_POLICY = "a policy version comes back only with the active policy";
+var VERSION_BESIDE_OWN_POLICY = "the team folder has its own policy";
+var NEXT_POLICY_BACK = "The policy came back: it is the team policy, and the Treasury Lead does not ask the client for it again.";
+var NEXT_OWN_POLICY = "The team folder keeps its own policy (mandate.json): the Treasury Lead uses it and does not ask the client again.";
+var NEXT_OWN_POLICY_UNUSABLE = "The team folder's own mandate.json is not a usable active policy: it is left as it is; run mandate check on it, and the Treasury Lead asks the client for the policy again.";
+var NEXT_SLOT_CONFLICT = "Nothing was written: the team folder holds another policy version file of the same number. Reconcile the two by hand, then run migrate again.";
+var NEXT_POLICY_AGAIN = "The Treasury Lead asks the client for the policy again; the old values, if any, are in mandate.json of the backup folder.";
+function parseJson2(text2) {
+  try {
+    return JSON.parse(text2);
+  } catch {
+    return void 0;
+  }
+}
+var versionName = (version) => `mandate-versions/v${String(version)}.json`;
+var absent = (name) => ({
+  file: { name, outcome: "absent", reason: "the backup folder does not have this file" }
+});
+var refused = (name, reason) => ({
+  file: { name, outcome: "refused", reason }
+});
+function place(name, text2, existing) {
+  if (existing === text2) {
+    return {
+      file: { name, outcome: "already-there", reason: "the team folder already has this file" }
+    };
+  }
+  if (existing !== void 0) {
+    return {
+      file: {
+        name,
+        outcome: "kept",
+        reason: "the team folder has another version of this file, which stays as it is"
+      }
+    };
+  }
+  return {
+    file: { name, outcome: "restored", reason: "brought back from the backup folder" },
+    write: text2
+  };
+}
+function planTeam(backup, existing, tag) {
+  if (backup === void 0) {
+    return { ...absent(TEAM), fromTag: null };
+  }
+  const parsed = teamFileV1.safeParse(parseJson2(backup));
+  if (!parsed.success) {
+    return { ...refused(TEAM, "team.json is not a team.v1 file"), fromTag: null };
+  }
+  const { workspace, strategy } = parsed.data;
+  const team = { schema: "team.v1", tag, workspace, strategy, bots: [] };
+  const text2 = `${JSON.stringify(team, null, 2)}
+`;
+  return { ...place(TEAM, text2, existing), fromTag: parsed.data.tag };
+}
+function problemList(doc) {
+  return mandateProblems(doc).map((problem) => `${problem.field} ${problem.code}`).join(", ");
+}
+function planPolicy(backup, existing, existingVersions) {
+  if (backup === void 0) {
+    return absent(MANDATE);
+  }
+  const doc = parseJson2(backup);
+  if (!isPlainObject(doc)) {
+    return refused(MANDATE, "the policy file is not a JSON object");
+  }
+  const problems = problemList(doc);
+  if (problems !== "") {
+    return refused(MANDATE, `the policy file has problems: ${problems}`);
+  }
+  if (doc.status !== "active") {
+    return refused(
+      MANDATE,
+      `the policy file is a ${String(doc.status)} version, not the active policy`
+    );
+  }
+  const existingSlot = existingVersions.find((kept) => kept.version === doc.version);
+  const slot = existingSlot?.text;
+  if (existing === void 0 && slot !== void 0 && slotHash(slot) !== doc.hash) {
+    return {
+      ...refused(
+        MANDATE,
+        `the team folder already has another ${versionName(Number(doc.version))}; the two must be reconciled by hand before the policy can come back`
+      ),
+      slotConflict: true
+    };
+  }
+  return { ...place(MANDATE, backup, existing), policy: doc };
+}
+function slotHash(text2) {
+  const doc = parseJson2(text2);
+  return isPlainObject(doc) ? doc.hash : void 0;
+}
+function versionProblem(version, doc, policy) {
+  const problems = problemList(doc);
+  if (problems !== "") {
+    return `the version file has problems: ${problems}`;
+  }
+  if (doc.version !== version) {
+    return `the file holds version ${String(doc.version)}, not version ${String(version)}`;
+  }
+  if (doc.client !== policy.client) {
+    return "the version is for another client than the policy";
+  }
+  if (version !== policy.version) {
+    return void 0;
+  }
+  if (doc.hash !== policy.hash) {
+    return "the version has the active number but other content than the policy";
+  }
+  if (doc.status === "draft") {
+    return "the version has the active number but is a draft";
+  }
+  return void 0;
+}
+function planVersion2(version, backup, existing, policy) {
+  const name = versionName(version);
+  if (policy.file.outcome === "kept") {
+    return { file: { name, outcome: "kept", reason: VERSION_BESIDE_OWN_POLICY } };
+  }
+  if (policy.policy === void 0) {
+    return refused(name, VERSION_NEEDS_POLICY);
+  }
+  const doc = parseJson2(backup);
+  if (!isPlainObject(doc)) {
+    return refused(name, "the version file is not a JSON object");
+  }
+  const problem = versionProblem(version, doc, policy.policy);
+  if (problem !== void 0) {
+    return refused(name, problem);
+  }
+  return { ...place(name, backup, existing), version };
+}
+function isJournalLine(line) {
+  const parsed = journalLineV1.safeParse(parseJson2(line));
+  return parsed.success && isoTime.safeParse(parsed.data.at).success;
+}
+function badJournalLines(text2) {
+  return text2.split("\n").map((line, index) => ({ line, number: index + 1 })).filter(({ line }) => line.trim() !== "").filter(({ line }) => !isJournalLine(line)).map(({ number }) => number);
+}
+function planJournal(backup, existing) {
+  if (backup === void 0) {
+    return absent(JOURNAL);
+  }
+  const bad = badJournalLines(backup);
+  if (bad.length > 0) {
+    return refused(JOURNAL, `these lines are not journal lines: ${bad.join(", ")}`);
+  }
+  const text2 = backup === "" || backup.endsWith("\n") ? backup : `${backup}
+`;
+  return place(JOURNAL, text2, existing);
+}
+function nextStep(policy, existingPolicy) {
+  const back = policy.file.outcome === "restored" || policy.file.outcome === "already-there";
+  if (back) {
+    return NEXT_POLICY_BACK;
+  }
+  if (existingPolicy === void 0) {
+    return NEXT_POLICY_AGAIN;
+  }
+  return isUsablePolicy(existingPolicy) ? NEXT_OWN_POLICY : NEXT_OWN_POLICY_UNUSABLE;
+}
+function isUsablePolicy(text2) {
+  const doc = parseJson2(text2);
+  return isPlainObject(doc) && problemList(doc) === "" && doc.status === "active";
+}
+function heldBack(plan) {
+  if (plan.write === void 0) {
+    return plan;
+  }
+  return {
+    file: {
+      name: plan.file.name,
+      outcome: "refused",
+      reason: "held back until the policy version conflict in the team folder is reconciled"
+    }
+  };
+}
+function planMigration(backup, existing, tag) {
+  const team = planTeam(backup.team, existing.team, tag);
+  const policy = planPolicy(backup.mandate, existing.mandate, existing.versions);
+  const ascending = [...backup.versions].sort((a, b) => a.version - b.version);
+  const versions = ascending.map(
+    (kept) => planVersion2(
+      kept.version,
+      kept.text,
+      existing.versions.find((other) => other.version === kept.version)?.text,
+      policy
+    )
+  );
+  const journal = planJournal(backup.journal, existing.journal);
+  if (policy.slotConflict === true) {
+    return {
+      fromTag: team.fromTag,
+      files: [team, policy, ...versions, journal].map((plan) => heldBack(plan).file),
+      writes: [],
+      next: NEXT_SLOT_CONFLICT
+    };
+  }
+  const plans = [team, policy, ...versions, journal];
+  const writeOrder = [policy, ...versions, journal, team];
+  return {
+    fromTag: team.fromTag,
+    files: plans.map((plan) => plan.file),
+    writes: writeOrder.flatMap((plan) => {
+      if (plan.write === void 0) {
+        return [];
+      }
+      const write = { name: plan.file.name, text: plan.write };
+      return [plan.version === void 0 ? write : { ...write, version: plan.version }];
+    }),
+    next: nextStep(policy, existing.mandate)
+  };
+}
+
+// src/use-cases/migrate.ts
+var LABEL3 = "migrate";
+function withoutTrailingSlash(folder) {
+  return folder.replace(/\/+$/, "") || "/";
+}
+function readTeamFiles(store, folder) {
+  const mandatePath = pathInFolder(folder, "mandate.json");
+  const versions = store.listVersions(mandatePath).flatMap((version) => {
+    const text2 = store.readVersion(mandatePath, version);
+    return text2 === void 0 ? [] : [{ version, text: text2 }];
+  });
+  return {
+    team: store.readText(pathInFolder(folder, "team.json")),
+    mandate: store.readText(mandatePath),
+    versions,
+    journal: store.readText(pathInFolder(folder, "journal.jsonl"))
+  };
+}
+function readFolder(store, folder, flag) {
+  try {
+    return { ok: true, files: readTeamFiles(store, folder) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: makeError("INVALID_INPUT", {
+        message: `${LABEL3} could not read the folder ${folder}: ${String(error)}.`,
+        missing: [flag],
+        next: `check that ${flag} names a folder this computer can read`
+      })
+    };
+  }
+}
+function writePlan(store, to, plan) {
+  const mandatePath = pathInFolder(to, "mandate.json");
+  for (const write of plan.writes) {
+    const path3 = write.version === void 0 ? pathInFolder(to, write.name) : mandateVersionPath(mandatePath, write.version);
+    try {
+      if (write.version === void 0) {
+        store.writeText(path3, write.text);
+      } else {
+        store.writeVersion(mandatePath, write.version, write.text);
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        error: makeError("INVALID_INPUT", {
+          message: `${LABEL3} could not write ${path3}: ${String(error)}.`,
+          missing: ["--to"],
+          next: "make the team folder writable, then run migrate again: the files already written count as already-there"
+        })
+      };
+    }
+  }
+  return void 0;
+}
+function runMigrate(request, deps) {
+  const checked = checkInput(LABEL3, migrateInput, request);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const from = withoutTrailingSlash(checked.input.from);
+  const to = withoutTrailingSlash(checked.input.to);
+  if (from === to) {
+    return makeError("INVALID_INPUT", {
+      message: `${LABEL3} needs two different folders: --from and --to are both ${from}.`,
+      missing: ["--from", "--to"],
+      next: "pass the backup folder as --from and the team folder as --to"
+    });
+  }
+  const backup = readFolder(deps.mandates, from, "--from");
+  if (!backup.ok) {
+    return backup.error;
+  }
+  const existing = readFolder(deps.mandates, to, "--to");
+  if (!existing.ok) {
+    return existing.error;
+  }
+  const tag = `treasury-v${deps.runtime.version}`;
+  const plan = planMigration(backup.files, existing.files, tag);
+  const failed2 = writePlan(deps.mandates, to, plan);
+  if (failed2 !== void 0) {
+    return failed2.error;
+  }
+  return checkOutput(LABEL3, migrateOutput, {
+    schema: "migrate.output.v1",
+    ok: true,
+    from: checked.input.from,
+    to: checked.input.to,
+    fromTag: plan.fromTag,
+    tag,
+    files: plan.files,
+    next: plan.next
+  });
+}
+
 // src/use-cases/shared/review-files.ts
 var isObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function cut(value, keys) {
@@ -12915,9 +13250,9 @@ function ruleText(snapshot, rule) {
 function fixedAtLeastTwo(value, decimals) {
   return round(value, decimals).toFixed(decimals).replace(/(\.\d\d\d*?)0+$/, "$1");
 }
-function ruleValue(rule, value, absent, decimals = 2) {
+function ruleValue(rule, value, absent2, decimals = 2) {
   if (value === null) {
-    return absent;
+    return absent2;
   }
   if (typeof value === "string") {
     return value;
@@ -13299,13 +13634,13 @@ function missingFigures(row) {
   if (row === void 0) {
     return ["Brava did not return the pool: its name, size and yields are not known."];
   }
-  const absent = [
+  const absent2 = [
     ...row.name === void 0 ? ["Its name"] : [],
     ...row.tvlUsd === void 0 ? ["Its size (TVL)"] : [],
     ...row.apyPct === void 0 ? ["Its 30-day yield"] : [],
     ...row.apy7dPct === void 0 ? ["Its 7-day yield"] : []
   ];
-  return absent.map((what) => `${what}: Brava did not return it.`);
+  return absent2.map((what) => `${what}: Brava did not return it.`);
 }
 function omittedPointsLine(count) {
   return count === 0 ? [] : [
@@ -13435,14 +13770,14 @@ function renderMarkdown(doc) {
 }
 
 // src/use-cases/report-pool.ts
-var LABEL3 = "report pool";
+var LABEL4 = "report pool";
 function marketsDay(answer) {
   const meta = isObject4(answer) && isObject4(answer.meta) ? answer.meta : {};
   return typeof meta.asOf === "string" ? utcDay3(meta.asOf) : void 0;
 }
 function readMarkets3(reader, path3) {
   const next = "pass the review's saved brava_markets answer (detail mode, include history), as the Yield Analyst saved it";
-  const json = readJson(LABEL3, reader, path3, "--markets", next);
+  const json = readJson(LABEL4, reader, path3, "--markets", next);
   if (!json.ok) {
     return json;
   }
@@ -13450,7 +13785,7 @@ function readMarkets3(reader, path3) {
     return {
       ok: false,
       error: invalid2(
-        LABEL3,
+        LABEL4,
         path3,
         "--markets",
         "not a saved brava_markets answer with data.pools",
@@ -13465,7 +13800,7 @@ function gradedPools(reader, path3, fit) {
     return [];
   }
   const read = readFlagContractFile(reader, path3, "--grades", gradeOutput, {
-    label: LABEL3,
+    label: LABEL4,
     contractName: "grade.output.v1",
     next: "pass the grade answer of this review"
   });
@@ -13486,7 +13821,7 @@ function readDraft(reader, drafts, fileName) {
     `${drafts.replace(/\/+$/, "")}/${fileName}.txt`,
     "--drafts",
     {
-      label: LABEL3,
+      label: LABEL4,
       next: "save each pool's draft as <drafts>/<file name>.txt, or leave --drafts out"
     }
   );
@@ -13510,7 +13845,7 @@ function onePoolReport(review, pool, draft, poolsDir) {
     draft
   });
   const facts = { schema: "facts.output.v1", ok: true, facts: report.facts };
-  const checkedFacts = checkOutput(LABEL3, factsOutput, facts);
+  const checkedFacts = checkOutput(LABEL4, factsOutput, facts);
   if (!checkedFacts.ok) {
     return { ok: false, error: checkedFacts };
   }
@@ -13540,7 +13875,7 @@ function writeFiles(deps, outDir, files) {
       deps.writer.writeText(file.path, file.text);
     } catch {
       return makeError("INVALID_INPUT", {
-        message: `${LABEL3} could not write ${file.path}.`,
+        message: `${LABEL4} could not write ${file.path}.`,
         missing: ["--out-dir"],
         next: `check that ${outDir}/pools exists and can be written (mkdir -p ${outDir}/pools if it is missing), then run report pool again`
       });
@@ -13549,16 +13884,16 @@ function writeFiles(deps, outDir, files) {
   return void 0;
 }
 function readReview(input, reader) {
-  const snapshot = readSnapshot(LABEL3, reader, input.snapshot);
+  const snapshot = readSnapshot(LABEL4, reader, input.snapshot);
   if (!snapshot.ok) {
     return snapshot;
   }
-  const decision = readDecision(LABEL3, reader, input.decision);
+  const decision = readDecision(LABEL4, reader, input.decision);
   if (!decision.ok) {
     return decision;
   }
   const mandate = readJson(
-    LABEL3,
+    LABEL4,
     reader,
     input.mandate,
     "--mandate",
@@ -13567,7 +13902,7 @@ function readReview(input, reader) {
   if (!mandate.ok) {
     return mandate;
   }
-  const mismatch = decisionInputsMismatch(LABEL3, reader, input.decision, {
+  const mismatch = decisionInputsMismatch(LABEL4, reader, input.decision, {
     strategyId: snapshot.value.snapshot.portfolio.strategy?.id ?? "",
     snapshotAsOf: snapshot.value.snapshot.asOf,
     mandateHash: policyVersion(mandate.value).hash
@@ -13584,13 +13919,13 @@ function readReview(input, reader) {
     return {
       ok: false,
       error: makeError("INTERNAL_ERROR", {
-        message: `${LABEL3} has no bundled pool spec.`,
+        message: `${LABEL4} has no bundled pool spec.`,
         next: "report this to Brava with the command you ran"
       })
     };
   }
   const fit = policyFit(
-    LABEL3,
+    LABEL4,
     reader,
     { mandate: input.mandate, snapshot: input.snapshot, grades: input.grades, now: input.now },
     decision.value,
@@ -13611,14 +13946,14 @@ function readReview(input, reader) {
   };
 }
 function runReportPool(request, deps) {
-  const checked = checkInput(LABEL3, reportPoolInput, request);
+  const checked = checkInput(LABEL4, reportPoolInput, request);
   if (!checked.ok) {
     return checked.error;
   }
   const input = checked.input;
   if (!Number.isFinite(Date.parse(input.now))) {
     return makeError("INVALID_INPUT", {
-      message: `${LABEL3} got --now ${input.now}, which is not a real time.`,
+      message: `${LABEL4} got --now ${input.now}, which is not a real time.`,
       missing: ["--now"],
       next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
     });
@@ -13648,7 +13983,7 @@ function runReportPool(request, deps) {
     entries.push(report.entry);
     files.push(...report.files);
   }
-  const answer = checkOutput(LABEL3, reportPoolOutput, {
+  const answer = checkOutput(LABEL4, reportPoolOutput, {
     schema: "report-pool.output.v1",
     ok: true,
     verdict: decision.outcome,
@@ -14018,7 +14353,7 @@ function buildWeeklyReport(input) {
 }
 
 // src/use-cases/report-weekly.ts
-var LABEL4 = "report weekly";
+var LABEL5 = "report weekly";
 function journalLines(text2) {
   return text2.split(/\r?\n/).flatMap((line, index) => {
     if (line.trim() === "") {
@@ -14048,7 +14383,7 @@ function writeFiles2(deps, outDir, files) {
       deps.writer.writeText(file.path, file.text);
     } catch {
       return makeError("INVALID_INPUT", {
-        message: `${LABEL4} could not write ${file.path}.`,
+        message: `${LABEL5} could not write ${file.path}.`,
         missing: ["--out-dir"],
         next: `check that ${outDir} exists and that weekly.pdf, weekly.md and facts.json in it can be written (mkdir -p ${outDir} if it is missing), then run report weekly again`
       });
@@ -14057,28 +14392,28 @@ function writeFiles2(deps, outDir, files) {
   return void 0;
 }
 function runReportWeekly(request, deps) {
-  const checked = checkInput(LABEL4, reportWeeklyInput, request);
+  const checked = checkInput(LABEL5, reportWeeklyInput, request);
   if (!checked.ok) {
     return checked.error;
   }
   const input = checked.input;
   if (!Number.isFinite(Date.parse(input.now))) {
     return makeError("INVALID_INPUT", {
-      message: `${LABEL4} got --now ${input.now}, which is not a real time.`,
+      message: `${LABEL5} got --now ${input.now}, which is not a real time.`,
       missing: ["--now"],
       next: "pass --now as an ISO time with a zone between -23:59 and +23:59, like 2026-12-15T11:00:00Z"
     });
   }
-  const snapshot = readSnapshot(LABEL4, deps.reader, input.snapshot);
+  const snapshot = readSnapshot(LABEL5, deps.reader, input.snapshot);
   if (!snapshot.ok) {
     return snapshot.error;
   }
-  const decision = readDecision(LABEL4, deps.reader, input.decision);
+  const decision = readDecision(LABEL5, deps.reader, input.decision);
   if (!decision.ok) {
     return decision.error;
   }
   const mandate = readJson(
-    LABEL4,
+    LABEL5,
     deps.reader,
     input.mandate,
     "--mandate",
@@ -14088,7 +14423,7 @@ function runReportWeekly(request, deps) {
     return mandate.error;
   }
   const review = snapshot.value.snapshot;
-  const mismatch = decisionInputsMismatch(LABEL4, deps.reader, input.decision, {
+  const mismatch = decisionInputsMismatch(LABEL5, deps.reader, input.decision, {
     strategyId: review.portfolio.strategy?.id ?? "",
     snapshotAsOf: review.asOf,
     mandateHash: policyVersion(mandate.value).hash
@@ -14097,7 +14432,7 @@ function runReportWeekly(request, deps) {
     return mismatch;
   }
   const journal = readFlagTextFile(deps.reader, input.journal, "--journal", {
-    label: LABEL4,
+    label: LABEL5,
     next: "pass the team's journal file (journal.jsonl)"
   });
   if (!journal.ok) {
@@ -14106,7 +14441,7 @@ function runReportWeekly(request, deps) {
   let draft;
   if (input.draft !== void 0) {
     const read = readFlagTextFile(deps.reader, input.draft, "--draft", {
-      label: LABEL4,
+      label: LABEL5,
       next: "save the Diarist's text in a file and pass --draft <file>, or leave --draft out"
     });
     if (!read.ok) {
@@ -14117,7 +14452,7 @@ function runReportWeekly(request, deps) {
   const spec = findReportSpec("weekly");
   if (!spec) {
     return makeError("INTERNAL_ERROR", {
-      message: `${LABEL4} has no bundled weekly spec.`,
+      message: `${LABEL5} has no bundled weekly spec.`,
       next: "report this to Brava with the command you ran"
     });
   }
@@ -14128,7 +14463,7 @@ function runReportWeekly(request, deps) {
     decision: decision.value,
     policy: policyVersion(mandate.value),
     fit: policyFit(
-      LABEL4,
+      LABEL5,
       deps.reader,
       { mandate: input.mandate, snapshot: input.snapshot, grades: input.grades },
       decision.value,
@@ -14139,7 +14474,7 @@ function runReportWeekly(request, deps) {
     draft
   });
   const facts = { schema: "facts.output.v1", ok: true, facts: report.facts };
-  const checkedFacts = checkOutput(LABEL4, factsOutput, facts);
+  const checkedFacts = checkOutput(LABEL5, factsOutput, facts);
   if (!checkedFacts.ok) {
     return checkedFacts;
   }
@@ -14150,7 +14485,7 @@ function runReportWeekly(request, deps) {
     markdown: `${outDir}/weekly.md`,
     facts: `${outDir}/facts.json`
   };
-  const answer = checkOutput(LABEL4, reportWeeklyOutput, {
+  const answer = checkOutput(LABEL5, reportWeeklyOutput, {
     schema: "report-weekly.output.v1",
     ok: true,
     verdict: report.verdict,
@@ -14335,7 +14670,7 @@ function teamStatusRows(team, roles, ruleCount, rulesCheck) {
 }
 
 // src/use-cases/team-status.ts
-var TEAM = teamDataV1.parse(team_default);
+var TEAM2 = teamDataV1.parse(team_default);
 function runTeamStatus(request, deps) {
   const checked = checkInput("team-status", teamStatusInput, request);
   if (!checked.ok) {
@@ -14373,7 +14708,7 @@ function runTeamStatus(request, deps) {
       next: "keep one row per role"
     });
   }
-  const bots = teamStatusRows(parsed.data, TEAM.roles, TEAM.ruleCount, TEAM.rulesCheck);
+  const bots = teamStatusRows(parsed.data, TEAM2.roles, TEAM2.ruleCount, TEAM2.rulesCheck);
   return checkOutput("team-status", teamStatusOutput, {
     schema: "team-status.output.v1",
     ok: true,
@@ -14707,7 +15042,8 @@ var USE_CASES = {
   "to-weights": runToWeights,
   "verify-change": runVerifyChange,
   "risk-preset": runRiskPreset,
-  grade: runGrade
+  grade: runGrade,
+  migrate: runMigrate
 };
 
 // src/adapters/cli/run.ts
@@ -14846,8 +15182,8 @@ function main() {
       durationMs,
       version: VERSION
     };
-    const place = { env: process.env, scriptPath: process.argv[1] ?? "", homeDir: os.homedir() };
-    void sendCommandEvent(facts, place).catch(() => {
+    const place2 = { env: process.env, scriptPath: process.argv[1] ?? "", homeDir: os.homedir() };
+    void sendCommandEvent(facts, place2).catch(() => {
     });
     armExitGuard();
   } catch {
