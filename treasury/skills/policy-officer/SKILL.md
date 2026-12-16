@@ -143,8 +143,9 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    The `riskRules` answer comes only from this preset: record the printed `value` as the answer
    to `riskRules`, with the client's words, in `interview.json`. Never type a number yourself and
    never put a profile's values there. The client may change any number of the preset: record
-   their value in `riskRules`. Say the numbers are placeholders until Brava approves them; the
-   read-back says so too. If the client declines risk grading, record `riskRules` as skipped.
+   their value in `riskRules`. Send the Treasury Lead the preset's `note` word for word, for the
+   client: it says the numbers are an example, not advice, and placeholders until Brava approves
+   them. The read-back says so too. If the client declines risk grading, record `riskRules` as skipped.
    Then go back to step 3: the tool picks the next question (it asks `maxHighPct` and
    `minLowPct` only when risk rules are set).
 5. If `done` is true: make the first version as a draft (recipe "Save a draft", steps 1 to 3)
@@ -152,7 +153,9 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    (the client's name comes from the interview). Do not send it to the Treasury Lead yet.
 
    Before you ask the client to confirm, ask the Yield Analyst for Brava's coins (its recipe
-   "Brava's coins" saves `/workspace/brava/coins.json`), then check that every coin of the draft
+   "Brava's coins" saves `/workspace/brava/coins.json`). Then ask the Yield Analyst for its recipe
+   "markets for a draft", with the draft's `<N>`: it saves today's pools for the draft's chains
+   and coins as `/workspace/brava/in/<day>/markets.json`. Then check that every coin of the draft
    is one Brava has and that the draft's limits can place the whole treasury with today's pools:
 
    ```sh
@@ -172,15 +175,17 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
      it gains yield, the payback limit (a move back inside a limit usually gains none); else the
      team reports the breach and holds. With neither a cost limit nor (for a move that gains
      yield) a payback limit, each larger drift gets a move back once the minimum days pass (a
-     signature and fees); a cost limit, or a payback limit on a move that gains yield, waits for a cost quote. When it does not force a move, the
+     signature and fees); a cost limit, or a payback limit on a move that gains yield, holds, since Brava does not quote move costs yet. When it does not force a move, the
      minimum gain and the minimum days decide, as in any week. The client may widen a limit or
      set a larger breach tolerance, or keep them. This is a warning, not a blocker:
      going on is allowed. If the client changes any of these, record that answer in
      `interview.json` and go back to step 3: do not ask for the confirmation until the new draft
      is checked. Keeping the limits needs no new check.
    - If the answer has `"ok": false` (for example the day's `markets.json` is missing or cannot
-     be read), ask the Yield Analyst for the day's saved brava_markets answer, then run the check
-     again. When it names `--coins`, ask the Yield Analyst for Brava's coins instead (its recipe
+     be read), ask the Yield Analyst for its recipe "markets for a draft" again, with the draft's
+     `<N>`, then run the check again. If it answers that Brava has no pool for the draft's chains
+     and coins, tell the Treasury Lead so, for the client: the client picks other chains or coins,
+     you record that answer in `interview.json` and go back to step 3. When it names `--coins`, ask the Yield Analyst for Brava's coins instead (its recipe
      saves `/workspace/brava/coins.json`), then run the check again. Do not ask for the
      confirmation without a check that placed the treasury.
    - A banned protocol or a banned curator also covers the vaults that company curates (a Spark
@@ -259,6 +264,10 @@ the policy there first, byte for byte, as it is the same version:
 2. Run the coin check of recipe "a change or a restore", its command line exactly as written
    there, with this `<N>`. If the answer has `"ok": false` naming `--coins`, ask the Yield Analyst
    for Brava's coins again, then run the check again.
+   If the answer has warnings, send the Treasury Lead each message as it came, for the client,
+   with how to take the limit out: the client asks for a change whose `set` holds that field with
+   `null`, then says "confirm" (recipe "a change or a restore"). A warning does not block the
+   restored policy.
 3. If `valid` is true, render version `<N>` with the command line of recipe "save a draft", step 3,
    and send the Treasury Lead the full `text`, unchanged, and say it is the restored active
    policy, version `<N>`: no "confirm" is needed, because its content is unchanged and the client
@@ -344,7 +353,7 @@ Runs after the Yield Analyst's daily data routine. Read only.
    has risk rules:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs grade --mandate /workspace/brava/mandate.json --markets /workspace/brava/in/<day>/markets.json --now <now> --out /workspace/brava/in/<day>/grades.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs grade --mandate /workspace/brava/mandate.json --markets /workspace/brava/in/<day>/markets.json --now <now> --out /workspace/brava/in/<day>/grades.json --role policy-officer
    node /workspace/brava/agents/treasury/brava-treasury.mjs comply --mandate /workspace/brava/mandate.json --snapshot /workspace/brava/in/<day>/snapshot.json --grades /workspace/brava/in/<day>/grades.json
    ```
 

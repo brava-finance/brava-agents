@@ -63,8 +63,12 @@ Do each step that is not done yet; say "already done" for the rest.
    routines until one of these is done:
    - It answers that the policy passed: show the client the full text it sends, and say the policy
      came back unchanged from their earlier team (its version number), that they already
-     confirmed it, and that the tool checked it against Brava's coins. Only after you showed it,
-     write a `policy-restored` event naming the version and the tag.
+     confirmed it, and that the tool checked it against Brava's coins. When it also sends
+     warnings, show each one to the client word for word in the same message, with how to take
+     the limit out (the client asks for the change, then says "confirm"). A warning does not stop
+     the policy from passing. Only after you showed it and every warning,
+     write a `policy-restored` event naming the version and the tag, so a "start" that stopped
+     before the warnings reached the client shows them again, before the weekly review (step 4).
    - It reports problems: pass them to the client as they came. The fix goes through the Policy
      Officer's change and the client's "confirm", as for any change ("The policy" below); report
      the saved version as that recipe says (its `policy-saved` event), not as an unchanged policy.
@@ -241,7 +245,7 @@ Every time something happens, write one journal event at once, with `source` `le
 event file as the team protocol shows ("Writing a journal event"), then append it:
 
 ```sh
-node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-lead.json --now <now>
+node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-lead.json --now <now> --role lead
 ```
 
 Pick the `type` from this table:

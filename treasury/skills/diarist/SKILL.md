@@ -24,7 +24,7 @@ Runs after the Yield Analyst's daily data routine.
 1. If `/workspace/brava/in/<day>/facts.json` is missing but `snapshot.json` is there, make it:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs facts --snapshot /workspace/brava/in/<day>/snapshot.json --out /workspace/brava/in/<day>/facts.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs facts --snapshot /workspace/brava/in/<day>/snapshot.json --out /workspace/brava/in/<day>/facts.json --role diarist
    ```
 
    If both are missing, tell the Treasury Lead "the day's data is missing" and stop.
@@ -75,7 +75,7 @@ finds what was missed.
    "signer not returned by Brava" in the summary. Append each one:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-diarist.json --now <now>
+   node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-diarist.json --now <now> --role diarist
    ```
 
 3. Append one more event of `type` `routine-run`, `source` `diarist`, saying how many lines you

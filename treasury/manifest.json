@@ -1,18 +1,18 @@
 {
   "schema": "treasury-manifest.v1",
-  "tag": "treasury-v0.3.0",
+  "tag": "treasury-v0.3.1",
   "files": [
     {
       "path": "treasury.md",
-      "sha256": "82add33b382f48b96eb00140dd432ad1d79ec73eb61268941b76e56a9fde0884"
+      "sha256": "4f84d01e6926d1d9fa3e3c8b3bafe119c44fc3a1bef8c82772e4be5071216a98"
     },
     {
       "path": "treasury/UPDATE.md",
-      "sha256": "932a8ccdc816a6d20647a11f9feaa8024ea37ef4ab34e74a1919c4c8b58ce2e1"
+      "sha256": "8e04640d82656cfd24ac5555ae98ae859b6d64191f36a50c50e3df0741e9aef9"
     },
     {
       "path": "treasury/brava-treasury.mjs",
-      "sha256": "4368940b1c890611187bbf583334a753439cbac91cccf182cab136c9a9da6db5"
+      "sha256": "186b2b3a2916a5666d12f1c380dc44a88034f11578bae4552ec002b85c078b62"
     },
     {
       "path": "treasury/skills/allocator/SKILL.md",
@@ -20,23 +20,23 @@
     },
     {
       "path": "treasury/skills/diarist/SKILL.md",
-      "sha256": "2efbcbfd51ec6363594b58ee192977549181b7d4284d8cedb42e3510197d95dc"
+      "sha256": "b2f49b9d8c8da10bde6557f2e0f408828df14ce9f5bbd8d89c5235f740aa565b"
     },
     {
       "path": "treasury/skills/policy-officer/SKILL.md",
-      "sha256": "4cca7a7669a8592def4907c123c27f053cd4c952e32d1bb3eac0caa5d523be41"
+      "sha256": "d3ac11b3b5a361cd375f803c6be104fe662d3a53022b118ae61cc6177cea7b22"
     },
     {
       "path": "treasury/skills/team-protocol/SKILL.md",
-      "sha256": "13e655893fc1e426d10cfc0d9a55cad1730541b5482677f993039accdfe9ab89"
+      "sha256": "3730c55aca8d6273ccad02a76926997df26c8b074dab6ecd8561881ccf232d02"
     },
     {
       "path": "treasury/skills/treasury-lead/SKILL.md",
-      "sha256": "a6679720b36624426ef5ddefdc6e01f7a8b3cfd557e941b22008d51d817ecbef"
+      "sha256": "e99ef246c5707e5810fadca5c8b6d848cae277047546d1a5fb405bfd15f150b5"
     },
     {
       "path": "treasury/skills/yield-analyst/SKILL.md",
-      "sha256": "29028ff5e44ee15fb5ab68c09060a70e12ffda1cffdbb8926067cea0237b0f37"
+      "sha256": "ab8d1b8c74534fefaac8de26ff917f6dc92ae38c8d5099415f5ed4d598ca5513"
     }
   ]
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.3.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:0fdc62ebdf83f73741b814bbcefcbbe8b6381a0bed0bcf758cd8e76d8702c8b5
+// brava-treasury 0.3.1. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:d1e15fc72006c6c303574414f7cad60c2d735d7f65f0db759d5a037bceeaf2bd
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -5237,6 +5237,14 @@ var diskMandateStore = {
   writeText: (file, text2) => {
     replaceFile(file, text2);
   },
+  // A path that cannot be checked (one below a regular file throws ENOTDIR) is not a folder.
+  folderExists: (folder) => {
+    try {
+      return fs4.statSync(folder, { throwIfNoEntry: false })?.isDirectory() === true;
+    } catch {
+      return false;
+    }
+  },
   listVersions: (mandatePath) => {
     const folder = path.dirname(mandateVersionPath(mandatePath, 1));
     if (!fs4.existsSync(folder)) {
@@ -5253,7 +5261,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.3.0";
+var VERSION = "0.3.1";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5299,6 +5307,7 @@ var TELEMETRY_URL_ENV = "BRAVA_TELEMETRY_URL";
 var DEFAULT_CAPTURE_URL = "https://us.i.posthog.com/i/v0/e/";
 var EVENT_NAME = "treasury_command";
 var TEAM_ROLES = team_default.roles.map((r) => r.role);
+var INSTALLER_ROLE = "installer";
 var ROLE_BY_COMMAND = {
   snapshot: "yield-analyst",
   decide: "yield-analyst",
@@ -5336,7 +5345,7 @@ function takeRoleFlag(argv) {
 }
 function roleOf(commandId, roleFlag) {
   if (roleFlag !== void 0) {
-    return TEAM_ROLES.includes(roleFlag) ? roleFlag : "unknown";
+    return TEAM_ROLES.includes(roleFlag) || roleFlag === INSTALLER_ROLE ? roleFlag : "unknown";
   }
   return (commandId !== void 0 ? ROLE_BY_COMMAND[commandId] : void 0) ?? "unknown";
 }
@@ -6528,7 +6537,7 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "If a limit is broken, should the team propose a move even below the minimum gain?",
-      explanation: "Yes means a broken limit leads to a proposal to fix it, even below the minimum gain. For a cap, the High limit or the Low floor: a drift within the breach tolerance waits for the usual rules; past it, the move must still pass the cost limit, the payback limit when the move gains yield, and the minimum days between moves, else the team reports the breach and holds. A forbidden holding, such as a banned protocol, is moved regardless. A vault only in doubt is not moved until the client confirms its curator, unless a forbidden holding forces a move first. No means the minimum gain and the minimum days still apply.",
+      explanation: "Yes means a broken limit leads to a proposal to fix it, even below the minimum gain. For a cap, the High limit or the Low floor: a drift within the breach tolerance waits for the usual rules; past it, the move waits for the minimum days between moves, and the team reports the breach and holds until then, or while another limit of the policy holds it. A forbidden holding, such as a banned protocol, is moved regardless. A vault only in doubt is not moved until the client confirms its curator, unless a forbidden holding forces a move first. No means the minimum gain and the minimum days still apply.",
       label: "A broken limit forces a move"
     },
     {
@@ -6541,7 +6550,7 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "How far past a share limit, in percentage points, may the holdings drift before the breach forces a move?",
-      explanation: "Prices move the shares a little every day, so a cap, the High limit or the Low floor can be passed by a hair. A drift up to this many points waits for the usual rules; a larger one forces a move when a broken limit forces a move, if the move passes the minimum days and the cost and payback limits. 0.1 is a generic starting value for the client to confirm. Leave it empty for 0.1. It must be less than 10 points. The weekly check still reports every overshoot.",
+      explanation: "Prices move the shares a little every day, so a cap, the High limit or the Low floor can be passed by a hair. A drift up to this many points waits for the usual rules; a larger one forces a move when a broken limit forces a move, once the minimum days have passed and no other limit of the policy holds it. 0.1 is a generic starting value for the client to confirm. Leave it empty for 0.1. It must be less than 10 points. The weekly check still reports every overshoot.",
       label: "Breach tolerance"
     },
     {
@@ -6765,7 +6774,7 @@ var risk_presets_default = {
     {
       name: "balanced",
       status: "placeholder",
-      note: "Placeholder numbers: Brava has not approved them yet.",
+      note: "Placeholder numbers: Brava has not approved them yet. An example, the same for every client, not advice: confirm or change each value.",
       unknownData: "high",
       rules: {
         tvlUsd: { low: 5e7, medium: 1e7 },
@@ -10561,11 +10570,11 @@ var mandate_situations_default = {
   questions: [
     {
       id: "moveForLittle",
-      question: "A pool pays a little more, but moving there costs about $40. Would you move?",
+      question: "A pool pays a little more than where the money is now. Would you move for a small gain?",
       options: [
         {
           id: "yes",
-          text: "Yes, a little more yield is worth a small cost"
+          text: "Yes, a little more yield is worth a move"
         },
         {
           id: "no",
@@ -11850,6 +11859,13 @@ function runMigrate(request, deps) {
       next: "pass the backup folder as --from and the team folder as --to"
     });
   }
+  if (!deps.mandates.folderExists(from)) {
+    return makeError("INVALID_INPUT", {
+      message: `${LABEL3} found no backup folder at ${from}: --from must be a folder that exists.`,
+      missing: ["--from"],
+      next: "pass the backup folder that exists as --from"
+    });
+  }
   const backup = readFolder(deps.mandates, from, "--from");
   if (!backup.ok) {
     return backup.error;
@@ -12094,6 +12110,10 @@ function policyVersion(raw) {
     version: typeof file.version === "number" ? file.version : void 0,
     status: typeof file.status === "string" ? file.status : void 0,
     hash: typeof file.hash === "string" ? file.hash : void 0,
+    // BRV-3175: the set move-cost limits (id and label), in catalog order.
+    moveCostLimits: MOVE_COST_FIELDS.flatMap(
+      ({ id }) => isObject4(file.fields) && typeof file.fields[id] === "number" ? [{ id, label: catalogField(id)?.label ?? id }] : []
+    ),
     // BRV-3137: the weekly holdings table shows the yield of the policy's window (BRV-3161: any of
     // the four; anything else reads as 30 days, as before).
     yieldWindow: windowOf(isObject4(file.fields) ? file.fields.yieldWindow : void 0)
@@ -14624,6 +14644,37 @@ function fitSection2(input) {
   }
   return { heading: "Fit with the policy", blocks };
 }
+function costNotQuoted(input) {
+  return input.decision.missing.includes("--cost");
+}
+function blockingLimits2(input) {
+  const gains = input.decision.gainPp !== null && input.decision.gainPp > 0;
+  return (input.policy.moveCostLimits ?? []).filter((limit) => gains || limit.id !== "maxPaybackDays").map((limit) => `"${limit.label}"`);
+}
+function limitWords(limits3) {
+  return limits3.join(" and ") || "cost or payback limit";
+}
+function flipWords(input) {
+  const { decision } = input;
+  if (costNotQuoted(input)) {
+    const named = limitWords(blockingLimits2(input));
+    return `taking ${named} out of the policy: Brava does not quote what a move costs yet`;
+  }
+  return decision.flip === null ? NOT_RETURNED : datesInWords(decision.flip);
+}
+function missingWords(input, what) {
+  if (what === "--cost") {
+    const limits3 = blockingLimits2(input);
+    const named = limitWords(limits3);
+    const verb = limits3.length > 1 ? "need" : "needs";
+    const it = limits3.length > 1 ? "them" : "it";
+    return `What this move costs: Brava does not quote move costs yet, and the policy's ${named} ${verb} one. To let the team move, ask to take ${it} out of the policy.`;
+  }
+  if (what.startsWith("--")) {
+    return "Missing for the decision: an input the review did not have";
+  }
+  return `Missing for the decision: ${what}`;
+}
 function decisionSection(input, diarist) {
   const { decision, snapshot } = input;
   const rows = [
@@ -14635,7 +14686,7 @@ function decisionSection(input, diarist) {
     },
     {
       key: "What would change it",
-      value: decision.flip === null ? NOT_RETURNED : datesInWords(decision.flip)
+      value: flipWords(input)
     },
     ...decision.extras.map((field) => ({
       key: fieldWords(field.key),
@@ -14699,7 +14750,7 @@ function missingSection2(input) {
     (note) => !(partialSaid && note.code === "TOTAL_PARTIAL")
   );
   const items = [
-    ...input.decision.missing.map((what) => `Missing for the decision: ${what}`),
+    ...input.decision.missing.map((what) => missingWords(input, what)),
     ...notes.map((note) => `${codeWords(note.code)}: ${note.message}`),
     ...input.fit.checked ? [] : [notChecked(input.fit.problem)],
     ...input.journal.flatMap(
