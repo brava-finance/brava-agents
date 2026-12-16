@@ -96,7 +96,7 @@ mkdir -p /workspace/brava/in/<day>
 cat > /workspace/brava/in/<day>/event-<your role>.json <<'JSON'
 {"schema": "journal-event.v1", "type": "<type>", "summary": "<one line, plain words>", "source": "<your role>"}
 JSON
-node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-<your role>.json --now <now>
+node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journal /workspace/brava/journal.jsonl --event /workspace/brava/in/<day>/event-<your role>.json --now <now> --role <your role>
 ```
 
 `<type>` is one of `install`, `policy-draft`, `policy-saved`, `policy-restored`, `review-done`,

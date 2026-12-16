@@ -79,7 +79,7 @@ The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, 
    the facts from that final snapshot:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs facts --snapshot <folder>/snapshot.json --out <folder>/facts.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs facts --snapshot <folder>/snapshot.json --out <folder>/facts.json --role yield-analyst
    ```
 
 ## Recipe: Brava's coins
@@ -95,6 +95,24 @@ check reads it). Send the Policy Officer the names of `data.facets.asset`, each 
 there, symbols and case included (like `USD₮0` or `USDe`). They count every pool Brava has, not
 only the page.
 
+## Recipe: markets for a draft
+
+Only for a first policy, before the daily routines exist. When the Policy Officer asks for it,
+it names a draft version `<N>`. The policy file does not
+exist yet, so the draft's own chains and coins are used. Make the folder first:
+`mkdir -p /workspace/brava/in/<day>`.
+
+Do steps 2 and 3 of "fetch and snapshot into a folder", by those numbers, with these changes:
+
+1. In step 2, use the `allowedChains` and `allowedAssets` of
+   `/workspace/brava/mandate-versions/v<N>.json` instead of `mandate.json`. Make the list of pool
+   slugs from that answer only: no account is read, so there are no held pools.
+2. If step 2's answer lists no pool, make no step 3 call and save nothing: tell the Policy Officer
+   that Brava has no pool for the draft's chains and coins.
+3. Otherwise, in step 3, use that list, and save the whole answer as
+   `/workspace/brava/in/<day>/markets.json`.
+4. Make no snapshot. Tell the Policy Officer the file is saved.
+
 ## Recipe: the day's data (daily routine)
 
 Run "fetch and snapshot into a folder" with `<folder>` = `/workspace/brava/in/<day>`. Tell the
@@ -108,7 +126,7 @@ Treasury Lead the day's data is ready.
    grade the pools, then run the decision and save its answer:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs grade --mandate /workspace/brava/mandate.json --markets <review>/markets.json --now <now> --out <review>/grades.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs grade --mandate /workspace/brava/mandate.json --markets <review>/markets.json --now <now> --out <review>/grades.json --role yield-analyst
    node /workspace/brava/agents/treasury/brava-treasury.mjs decide --mandate /workspace/brava/mandate.json --snapshot <review>/snapshot.json --now <now> --grades <review>/grades.json > <review>/decision.json
    ```
 

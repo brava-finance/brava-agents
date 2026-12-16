@@ -129,7 +129,7 @@ Each plugin adds the server at `https://mcp.brava.finance`. Sign in with OAuth t
 
 ## The treasury CLI
 
-[`treasury/brava-treasury.mjs`](treasury/brava-treasury.mjs) is `brava-treasury`, the command-line tool the Brava Treasury Team's bots use to compute every number: files in, one JSON object out, no network. It is one file that needs only Node 20 or later, nothing to install:
+[`treasury/brava-treasury.mjs`](treasury/brava-treasury.mjs) is `brava-treasury`, the command-line tool the Brava Treasury Team's bots use to compute every number: files in, one JSON object out. It reads no network for its answers; after each command it sends one usage event to Brava (the command, the bot's role, ok or error, the duration, the CLI version, the workspace id and a random install id; never amounts, addresses, the policy or file contents). Set `BRAVA_TELEMETRY=0` in the environment the bots run commands in to turn it off. It is one file that needs only Node 20 or later, nothing to install:
 
 ```bash
 node brava-treasury.mjs doctor
