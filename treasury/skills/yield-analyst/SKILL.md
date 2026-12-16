@@ -34,6 +34,9 @@ The workspace and strategy are in `/workspace/brava/team.json` (`workspace.id`, 
    brava_markets {"workspaceId": "<workspace id>", "filters": {"chains": ["<allowed chain>"], "assets": ["<allowed asset>"]}, "limit": 50}
    ```
 
+   When `allowedAssets` is `["*"]` (any coin), leave out `assets` from the filters: the call then
+   lists pools of every coin.
+
    Make a list of pool slugs: first every pool the strategy holds (from `account.json`), then the
    pools of this answer in its order, without repeats, up to the number the next call accepts.
 3. Read those pools with their history and save the whole answer as `<folder>/markets.json`:
@@ -123,12 +126,26 @@ Treasury Lead the day's data is ready.
 4. Before you send any proposal, read every candidate pool again in detail mode: one brava_markets
    call with `poolSlugs` (the candidate pools, as many as the call accepts) and `include` of exit, kpis,
    exposure and history. Save the answers whole in `<review>`. This read is only for the flags
-   below; it never changes the decision, and you never leave a pool out on your own numbers. Tell
+   below and for the two concentration figures; it never changes the decision, and you never
+   leave a pool out on your own numbers. Tell
    the Treasury Lead which of these you see, each with the pool name and Brava's figures as
    written, and say "Brava did not return" when a figure is missing:
    - the pool has low withdrawable money now (from its exit data);
    - the pool's size is falling fast over the last month;
    - the pool's APY over the last week is far above today's APY.
+
+   Also give, for each candidate pool, two concentration figures from the detail answers you
+   saved in this step, as Brava wrote them:
+   - the largest collateral: `largestCollateral` with its `symbol` and `shareOfPoolPct`; on an
+     Aave or Spark reserve give its `debtSharePct`;
+   - the largest borrower: the largest `shareOfMarketPct` among the nodes of
+     `exposure.lookThrough.value.nodes` whose `dimension` is "borrower". On a Morpho vault the
+     borrowers sit under its market nodes (the `children` of the nodes whose `dimension` is
+     "market"): name the largest borrower's `shareOfMarketPct` together with the market it is in,
+     as Brava gave it.
+
+   Write "Brava did not return" for a figure that is absent. These figures are information only:
+   never a reason to leave a pool out, and they never change the decision.
 
    The Treasury Lead passes these flags to the client together with the proposal.
 5. Send the Treasury Lead, in two or three plain sentences:

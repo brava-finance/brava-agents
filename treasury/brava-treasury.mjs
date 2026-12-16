@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.2.8. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:3cdf3a06508f916ff8ab6304c3fe4c3ac000c0b37d13d9481ab74e1556103b1d
+// brava-treasury 0.3.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:0fdc62ebdf83f73741b814bbcefcbbe8b6381a0bed0bcf758cd8e76d8702c8b5
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4842,15 +4842,35 @@ var gradeOutput = outputContract("grade", {
 });
 
 // src/contracts/snapshot.ts
-var snapshotInput = inputContract("snapshot", {
+var snapshotFlags = {
   in: folderPath.describe("The workspace folder holding the saved Brava answers."),
   strategy: external_exports.string().min(1).optional().describe(
     "A strategy id (strategyId in brava_account): the answer adds portfolio.strategy, that strategy alone (BRV-3123)."
   ),
   out: filePath.optional()
-});
+};
+var snapshotInput = inputContract("snapshot", snapshotFlags);
+var snapshotInputV2 = inputContract("snapshot", snapshotFlags, 2);
 var holdingRow = external_exports.object({ pool: external_exports.string(), usd: external_exports.number(), pct: external_exports.number() }).strict();
-var snapshotOutput = outputContract("snapshot", {
+var poolRowV1 = external_exports.object({
+  pool: external_exports.string(),
+  name: external_exports.string().optional(),
+  chain: external_exports.string(),
+  asset: external_exports.string(),
+  protocol: external_exports.string(),
+  apyPct: external_exports.number().optional(),
+  apy7dPct: external_exports.number().optional().describe("The 7-day yield in percent; absent when unknown (BRV-3123)."),
+  tvlUsd: external_exports.number().optional(),
+  withdrawableUsd: external_exports.number().optional().describe(
+    "What can be withdrawn from the pool now, in dollars (Brava's availableLiquidityUsd); absent when unknown (BRV-3128)."
+  ),
+  apy24hPct: external_exports.number().optional().describe("Today's yield in percent (Brava's 24h window); absent when unknown (BRV-3128)."),
+  curator: external_exports.string().nullable().optional().describe("The curator address; null when the pool has none; absent when unknown."),
+  // BRV-3137, added in place (exception 6).
+  curatorName: external_exports.string().min(1).optional().describe("The curator's name when Brava gives one; absent otherwise."),
+  status: external_exports.enum(["active", "paused", "closed"]).optional().describe("Absent when unknown.")
+}).strict();
+var snapshotFieldsV1 = {
   asOf: external_exports.string().optional().describe("When the figures hold: the oldest meta.asOf of the saved answers (BRV-3076)."),
   portfolio: external_exports.object({
     totalUsd: external_exports.number(),
@@ -4873,30 +4893,28 @@ var snapshotOutput = outputContract("snapshot", {
       "Only with --strategy: that one strategy, what decide, comply and policy-check read (BRV-3123)."
     )
   }).strict(),
-  pools: external_exports.array(
-    external_exports.object({
-      pool: external_exports.string(),
-      name: external_exports.string().optional(),
-      chain: external_exports.string(),
-      asset: external_exports.string(),
-      protocol: external_exports.string(),
-      apyPct: external_exports.number().optional(),
-      apy7dPct: external_exports.number().optional().describe("The 7-day yield in percent; absent when unknown (BRV-3123)."),
-      tvlUsd: external_exports.number().optional(),
-      withdrawableUsd: external_exports.number().optional().describe(
-        "What can be withdrawn from the pool now, in dollars (Brava's availableLiquidityUsd); absent when unknown (BRV-3128)."
-      ),
-      apy24hPct: external_exports.number().optional().describe(
-        "Today's yield in percent (Brava's 24h window); absent when unknown (BRV-3128)."
-      ),
-      curator: external_exports.string().nullable().optional().describe("The curator address; null when the pool has none; absent when unknown."),
-      // BRV-3137, added in place (exception 6).
-      curatorName: external_exports.string().min(1).optional().describe("The curator's name when Brava gives one; absent otherwise."),
-      status: external_exports.enum(["active", "paused", "closed"]).optional().describe("Absent when unknown.")
-    }).strict()
-  ),
+  pools: external_exports.array(poolRowV1),
   notes: external_exports.array(external_exports.object({ pool: external_exports.string(), code: external_exports.string(), message: external_exports.string() }).strict())
-});
+};
+var snapshotOutput = outputContract("snapshot", snapshotFieldsV1);
+var snapshotOutputV2 = outputContract(
+  "snapshot",
+  {
+    ...snapshotFieldsV1,
+    pools: external_exports.array(
+      poolRowV1.extend({
+        apy90dPct: external_exports.number().finite().optional().describe(
+          "The 90-day yield in percent (Brava's 90d window); absent when unknown (BRV-3161)."
+        ),
+        ageDays: external_exports.number().int().min(0).optional().describe(
+          "Whole days since Brava started indexing the pool, at the markets answer's time; absent when unknown (BRV-3161)."
+        )
+      })
+    )
+  },
+  2
+);
+var snapshotOutputAnyVersion = snapshotOutputV2.or(snapshotOutput);
 var factsInput = inputContract("facts", {
   snapshot: filePath,
   out: filePath.optional()
@@ -4933,8 +4951,9 @@ var COMMANDS = [
   {
     id: "snapshot",
     words: ["snapshot"],
-    input: snapshotInput,
-    output: snapshotOutput
+    input: snapshotInputV2,
+    output: snapshotOutputV2,
+    version: 2
   },
   { id: "facts", words: ["facts"], input: factsInput, output: factsOutput },
   {
@@ -5055,6 +5074,8 @@ var CONTRACTS = Object.fromEntries([
   ["decide.output.v1", decideOutput],
   ["mandate-check.input.v1", mandateCheckInputV1],
   ["mandate-check.output.v1", mandateCheckOutputV1],
+  ["snapshot.input.v1", snapshotInput],
+  ["snapshot.output.v1", snapshotOutput],
   ["mandate-check.input.v2", mandateCheckInputV2],
   ["mandate-check.output.v2", mandateCheckOutputV2],
   ["move-cost.v1", moveCostV1],
@@ -5232,7 +5253,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.2.8";
+var VERSION = "0.3.0";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5611,6 +5632,13 @@ function includesNoCase(list, value) {
   const wanted = foldCase(value);
   return list.some((entry) => foldCase(entry) === wanted);
 }
+var ANY_ASSET = "*";
+function isAnyAsset(assets) {
+  return assets.length === 1 && assets[0] === ANY_ASSET;
+}
+function assetAllowed(assets, asset) {
+  return isAnyAsset(assets) || includesNoCase(assets, asset);
+}
 function foldCase(text2) {
   return text2.normalize("NFC").toLowerCase();
 }
@@ -5623,15 +5651,22 @@ function protocolBanned(banned, slug) {
 }
 function capOf(policy, dimension, key) {
   const cap = policy.caps[dimension];
-  if (!cap) {
+  if (!cap || dimension === "curator" && key === NO_KEY) {
     return void 0;
   }
   const same = (name) => groupOf(dimension, name) === groupOf(dimension, key);
   const per = Object.entries(cap.per ?? {}).find(([name]) => same(name));
   return per ? per[1] : cap.any;
 }
+var NO_KEY = "";
 function keyOf(pool, dimension) {
-  return dimension === "pool" ? pool.pool : pool[dimension];
+  if (dimension === "pool") {
+    return pool.pool;
+  }
+  if (dimension === "curator") {
+    return typeof pool.curator === "string" ? pool.curator.toLowerCase() : NO_KEY;
+  }
+  return pool[dimension];
 }
 function groupOf(dimension, key) {
   if (dimension === "pool") {
@@ -5647,6 +5682,13 @@ function riskGradeOf(policy, pool) {
     return void 0;
   }
   return pool.grade ?? (policy.risk.unknownData === "exclude" ? "excluded" : "high");
+}
+function apyFloorOf(universe, chain) {
+  const wanted = foldCase(chain);
+  const own = Object.entries(universe.minApyPctByChain ?? {}).find(
+    ([name]) => foldCase(name) === wanted
+  );
+  return own === void 0 ? universe.minApyPct : own[1];
 }
 
 // src/core/curator-bans.ts
@@ -5793,8 +5835,44 @@ function strategyValueTolerance(valueUsd) {
   );
 }
 
+// src/core/yield-window.ts
+var DEFAULT_WINDOW_DAYS = 30;
+var WINDOW_FIELDS = {
+  1: "apy24hPct",
+  7: "apy7dPct",
+  90: "apy90dPct"
+};
+function windowFieldName(windowDays2) {
+  if (windowDays2 === 1) {
+    return "snapshot.pools[].apy24hPct";
+  }
+  if (windowDays2 === 90) {
+    return "snapshot.pools[].apy90dPct";
+  }
+  return `snapshot.pools[].apy${String(windowDays2)}d`;
+}
+function windowWords(windowDays2) {
+  return windowDays2 === 1 ? "24-hour" : `${String(windowDays2)}-day`;
+}
+function windowDaysOf(policy) {
+  return policy.rebalance.yieldWindowDays ?? DEFAULT_WINDOW_DAYS;
+}
+function poolsForWindow(pools, windowDays2) {
+  if (windowDays2 === 30) {
+    return pools;
+  }
+  const field = WINDOW_FIELDS[windowDays2];
+  if (field !== void 0 && pools.some((pool) => pool[field] !== void 0)) {
+    return pools.map((pool) => ({ ...pool, apyPct: pool[field] }));
+  }
+  return void 0;
+}
+function poolsAtPolicyWindow(policy, pools) {
+  return poolsForWindow(pools, windowDaysOf(policy)) ?? pools.map((pool) => ({ ...pool, apyPct: void 0 }));
+}
+
 // src/core/policy.ts
-var CAP_DIMENSIONS = ["pool", "protocol", "chain", "asset"];
+var CAP_DIMENSIONS = ["pool", "protocol", "chain", "asset", "curator"];
 
 // src/core/compliance.ts
 var exact = () => 0;
@@ -5818,11 +5896,12 @@ function universeRules(policy, pool, unknownAs, bannedByName) {
     {
       rule: `universe.asset:${id}`,
       result: verdict(
-        universe.assets ? includesNoCase(universe.assets, pool.asset) : void 0,
+        universe.assets ? assetAllowed(universe.assets, pool.asset) : void 0,
         unknownAs
       ),
       actual: pool.asset,
-      limit: joined(universe.assets)
+      // BRV-3161: `["*"]` is written in words.
+      limit: universe.assets && isAnyAsset(universe.assets) ? "any coin Brava lists" : joined(universe.assets)
     },
     {
       rule: `universe.chain:${id}`,
@@ -5891,8 +5970,29 @@ function universeRules(policy, pool, unknownAs, bannedByName) {
       limit: min
     });
   }
-  if (universe.minApyPct !== void 0) {
-    const min = universe.minApyPct;
+  if (universe.minPoolAgeDays !== void 0) {
+    const min = universe.minPoolAgeDays;
+    const actual = pool.ageDays;
+    rules.push({
+      rule: `universe.minPoolAgeDays:${id}`,
+      result: verdict(actual === void 0 ? void 0 : actual >= min, unknownAs),
+      actual: actual ?? null,
+      limit: min
+    });
+  }
+  const rebalance = policy.rebalance;
+  const windowDays2 = rebalance === void 0 ? void 0 : windowDaysOf(policy);
+  if (windowDays2 === 1 || windowDays2 === 90) {
+    rules.push({
+      rule: `universe.windowYield:${id}`,
+      result: verdict(pool.apyPct === void 0 ? void 0 : true, unknownAs),
+      actual: pool.apyPct ?? null,
+      limit: windowDays2 === 1 ? "a 24-hour yield" : "a 90-day yield"
+    });
+  }
+  const floor = apyFloorOf(universe, pool.chain);
+  if (floor !== void 0) {
+    const min = floor;
     const actual = pool.apyPct;
     rules.push({
       rule: `universe.minApyPct:${id}`,
@@ -5924,6 +6024,14 @@ function limitRules(policy, weights, pools, unknownAs, band) {
       continue;
     }
     rules.push(...universeRules(policy, pool, unknownAs, bannedByName));
+    if (policy.caps.curator !== void 0 && (pool.curator === void 0 || pool.curator === "")) {
+      rules.push({
+        rule: `cap.curatorKnown:${pool.pool}`,
+        result: unknownAs,
+        actual: null,
+        limit: "a known curator"
+      });
+    }
     const grade = riskGradeOf(policy, pool);
     if (grade !== void 0) {
       rules.push({
@@ -5946,6 +6054,9 @@ function limitRules(policy, weights, pools, unknownAs, band) {
       } else if (pool) {
         key = keyOf(pool, dimension);
       } else {
+        continue;
+      }
+      if (dimension === "curator" && key === NO_KEY) {
         continue;
       }
       const folded = groupOf(dimension, key);
@@ -6040,24 +6151,6 @@ function checkProposal(policy, weights, pools) {
     ...limitRules(policy, weights, pools, "unknown", exact)
   ];
   return { pass: rules.every((r) => r.result === "pass"), rules };
-}
-
-// src/core/yield-window.ts
-var DEFAULT_WINDOW_DAYS = 30;
-function windowDaysOf(policy) {
-  return policy.rebalance.yieldWindowDays ?? DEFAULT_WINDOW_DAYS;
-}
-function poolsForWindow(pools, windowDays2) {
-  if (windowDays2 === 30) {
-    return pools;
-  }
-  if (windowDays2 === 7 && pools.some((pool) => pool.apy7dPct !== void 0)) {
-    return pools.map((pool) => ({ ...pool, apyPct: pool.apy7dPct }));
-  }
-  return void 0;
-}
-function poolsAtPolicyWindow(policy, pools) {
-  return poolsForWindow(pools, windowDaysOf(policy)) ?? pools.map((pool) => ({ ...pool, apyPct: void 0 }));
 }
 
 // src/use-cases/shared/check-input.ts
@@ -6284,8 +6377,36 @@ var mandate_catalog_default = {
       dependsOn: null,
       options: null,
       question: "What is the lowest yearly yield, in percent, a pool may have?",
-      explanation: "The yield is read over your yield window (7 or 30 days). A pool with a lower yield is never used. Leave it empty for no limit.",
+      explanation: "The yield is read over your yield window, whichever you chose. A pool with a lower yield is never used. Leave it empty for no limit.",
       label: "Lowest yield"
+    },
+    {
+      id: "minPoolAgeDays",
+      group: "universe",
+      type: "days",
+      unit: "days",
+      required: false,
+      checked: "checked",
+      onRequest: true,
+      dependsOn: null,
+      options: null,
+      question: "How many days old, at least, must a pool be?",
+      explanation: "The age is counted in whole days since Brava started following the pool. A younger pool gets no money, and so does a pool whose age Brava does not give; money already in one is flagged. Set it only when the client asks for it.",
+      label: "Youngest pool age in days"
+    },
+    {
+      id: "minApyPctByChain",
+      group: "universe",
+      type: "floorMap",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      onRequest: true,
+      dependsOn: "allowedChains",
+      options: null,
+      question: "Should a network need its own lowest yearly yield, in percent?",
+      explanation: "A lowest yield per network, for example Ethereum at least 5%. A pool on that network with a lower yield is never used. A network without one uses the lowest yield, when there is one. Set it only when the client asks for it.",
+      label: "Lowest yield per network"
     },
     {
       id: "maxPerPoolPct",
@@ -6340,6 +6461,20 @@ var mandate_catalog_default = {
       label: "Most per coin"
     },
     {
+      id: "maxPerCuratorPct",
+      group: "caps",
+      type: "curatorCap",
+      unit: "pct",
+      required: false,
+      checked: "checked",
+      onRequest: true,
+      dependsOn: null,
+      options: null,
+      question: "At most what share of the treasury may sit with one curator?",
+      explanation: "A percentage of the whole treasury, counting every vault of the same curator together: one share for every curator, or a share per curator address. A curator is counted by its address, so a company that curates from two addresses has a limit on each. A pool with no curator, such as Aave or Spark, is not counted. While this is set, a vault whose curator Brava has not read gets no new money, and money already in one is flagged. Set it only when the client asks for it.",
+      label: "Most per curator"
+    },
+    {
       id: "minNetGainPp",
       group: "rebalance",
       type: "pp",
@@ -6361,11 +6496,13 @@ var mandate_catalog_default = {
       checked: "checked",
       dependsOn: null,
       options: [
+        { value: "24h", label: "24 hours" },
         { value: "7d", label: "7 days" },
-        { value: "30d", label: "30 days" }
+        { value: "30d", label: "30 days" },
+        { value: "90d", label: "90 days" }
       ],
-      question: "Should yields be compared over the last 7 days or the last 30 days?",
-      explanation: "The yield of each pool is averaged over this window, so one noisy day does not trigger a move.",
+      question: "Over which window should yields be compared: 24 hours, 7 days, 30 days or 90 days?",
+      explanation: "The yield of each pool is averaged over this window. The 24-hour yield moves a lot from day to day, so on that window a held pool that dips under a lowest yield waits for the minimum days between moves before it is moved. A pool younger than 90 days has no 90-day yield: on the 90-day window it gets no money, and while money sits in one the team cannot decide.",
       label: "Yield window"
     },
     {
@@ -6506,7 +6643,11 @@ var FIELD_TYPES = [
   "noteList",
   "riskRules",
   "highCap",
-  "lowFloor"
+  "lowFloor",
+  // BRV-3161: a lowest yield per network (a map like a cap map), and a cap per curator (a number
+  // for every curator, or a map of curator address to share).
+  "floorMap",
+  "curatorCap"
 ];
 var fieldOption = external_exports.object({ value: external_exports.string().min(1), label: external_exports.string().min(1) }).strict();
 var catalogFieldV1 = external_exports.object({
@@ -6518,6 +6659,11 @@ var catalogFieldV1 = external_exports.object({
   checked: external_exports.enum(["checked", "recorded"]),
   /** BRV-3160: false = the interview never asks it (a value given anyway is kept); absent = asked. */
   asked: external_exports.boolean().optional(),
+  /**
+   * BRV-3161: true = a rule set only on request: the interview never asks it (a value given anyway
+   * is kept) and the read-back names it on one line while it is unset; absent = an ordinary field.
+   */
+  onRequest: external_exports.boolean().optional(),
   dependsOn: external_exports.string().nullable(),
   options: external_exports.array(fieldOption).nullable(),
   question: external_exports.string().min(1),
@@ -6540,7 +6686,10 @@ var OPTIONAL_TYPES = [
   "capMap",
   "riskRules",
   "highCap",
-  "lowFloor"
+  "lowFloor",
+  // BRV-3161: a lowest yield per network and a cap per curator, both left out when empty.
+  "floorMap",
+  "curatorCap"
 ];
 var RISK_SHARE_TYPES = ["highCap", "lowFloor"];
 function dependencyProblem(field, seen) {
@@ -6563,6 +6712,9 @@ function catalogRuleProblems(catalog) {
     }
     if (field.type === "capMap" && field.dependsOn === null) {
       problems.push(`${field.id} is a cap map with no dependsOn.`);
+    }
+    if (field.type === "floorMap" && field.dependsOn === null) {
+      problems.push(`${field.id} is a floor map with no dependsOn.`);
     }
     if (RISK_SHARE_TYPES.includes(field.type) && field.dependsOn === null) {
       problems.push(`${field.id} is a High limit or Low floor with no dependsOn.`);
@@ -6600,7 +6752,7 @@ function emptyValue(field) {
   if (field.type === "highCap") {
     return null;
   }
-  if (NUMBER_TYPES.includes(field.type) || field.type === "lowFloor") {
+  if (NUMBER_TYPES.includes(field.type) || field.type === "lowFloor" || field.type === "floorMap" || field.type === "curatorCap") {
     return void 0;
   }
   return field.type === "capMap" || field.type === "riskRules" ? {} : [];
@@ -6817,6 +6969,12 @@ function assetListRule(field, items) {
   if (items.length === 0 && field.required) {
     return { code: "MISSING", message: `${field.label}: name at least one coin.` };
   }
+  if (items.includes(ANY_ASSET) && items.length > 1) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label}: "${ANY_ASSET}" (any coin Brava lists) already covers every coin, so list it alone.`
+    };
+  }
   const bad = items.find((item) => !ASSET.test(item));
   if (bad !== void 0) {
     return {
@@ -6888,11 +7046,58 @@ function capMapRule(field, caps, allowed) {
   if (repeat !== void 0) {
     return { code: "DUPLICATE", message: `${field.label}: ${repeat[0]} has two limits.` };
   }
-  const notAllowed = entries.find(([key]) => !includesNoCase(allowed, key));
+  if (isAnyAsset(allowed) && entries.some(([key]) => key === ANY_ASSET)) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label}: a limit per coin names one coin; for every coin use one limit per coin.`
+    };
+  }
+  const notAllowed = isAnyAsset(allowed) ? entries.find(([key]) => !ASSET.test(key)) : entries.find(([key]) => !includesNoCase(allowed, key));
   return notAllowed === void 0 ? void 0 : {
     code: "NOT_ALLOWED",
     message: `${field.label}: ${notAllowed[0]} is not in the allowed list.`
   };
+}
+var wrongType = (field, need) => ({
+  code: "WRONG_TYPE",
+  message: `${field.label} must be ${need}.`
+});
+function curatorCapRule(field, value) {
+  if (typeof value === "number") {
+    return isShare(value) ? void 0 : {
+      code: "OUT_OF_RANGE",
+      message: `${field.label} must be more than 0 and at most 100; got ${String(value)}.`
+    };
+  }
+  if (!isPlainObject(value)) {
+    return wrongType(field, "a number or an object of curator addresses to shares");
+  }
+  const entries = Object.entries(value);
+  if (entries.length === 0) {
+    return {
+      code: "MISSING",
+      message: `${field.label}: name at least one curator address, or give one share for every curator.`
+    };
+  }
+  const badKey = entries.find(([key]) => !ADDRESS.test(key));
+  if (badKey !== void 0) {
+    return {
+      code: "BAD_ADDRESS",
+      message: `${field.label}: "${badKey[0]}" is not a curator address (0x followed by 40 hex digits).`
+    };
+  }
+  if (entries.some(([, share]) => typeof share !== "number")) {
+    return { code: "WRONG_TYPE", message: `${field.label}: every limit must be a number.` };
+  }
+  const outside = entries.find(([, share]) => !isShare(share));
+  if (outside !== void 0) {
+    return {
+      code: "OUT_OF_RANGE",
+      message: `${field.label}: ${outside[0]} must be more than 0% and at most 100%; got ${String(outside[1])}.`
+    };
+  }
+  const repeat = firstRepeat(entries, ([key]) => key.toLowerCase());
+  return repeat === void 0 ? void 0 : { code: "DUPLICATE", message: `${field.label}: ${repeat[0]} has two limits.` };
 }
 var MAX_BREACH_TOLERANCE_PP = 10;
 function numberRule(field, value) {
@@ -6912,10 +7117,6 @@ function numberRule(field, value) {
     message: `${field.label} must be ${need}; got ${String(value)}.`
   };
 }
-var wrongType = (field, need) => ({
-  code: "WRONG_TYPE",
-  message: `${field.label} must be ${need}.`
-});
 function listRule(field, items) {
   if (field.type === "curatorList") {
     if (!items.every(isCuratorShape)) {
@@ -6945,8 +7146,12 @@ function fieldRule(field, value, allowed = []) {
     case "curatorList":
     case "noteList":
       return Array.isArray(value) ? listRule(field, value) : wrongType(field, "a list");
+    // BRV-3161: a lowest yield per network (floorMap) has the shape and rules of a cap per network.
     case "capMap":
+    case "floorMap":
       return isPlainObject(value) ? capMapRule(field, value, allowed) : wrongType(field, "an object of limits");
+    case "curatorCap":
+      return curatorCapRule(field, value);
     case "usd":
     case "pct":
     case "pp":
@@ -7098,9 +7303,20 @@ function mandateProblems(doc) {
 }
 
 // src/core/mandate-policy.ts
-var WINDOW_DAYS = { "7d": 7, "30d": 30 };
+var WINDOW_DAYS = {
+  "24h": 1,
+  "7d": 7,
+  "30d": 30,
+  "90d": 90
+};
 var listOrAbsent = (list) => list && list.length > 0 ? list : void 0;
 var perOrAbsent = (map) => map && Object.keys(map).length > 0 ? { per: map } : void 0;
+function curatorCapOf(value) {
+  if (typeof value === "number") {
+    return { any: value };
+  }
+  return perOrAbsent(value);
+}
 function riskOf(fields) {
   const rules = fields.riskRules;
   if (!rules || !("unknownData" in rules)) {
@@ -7115,7 +7331,7 @@ function riskOf(fields) {
 }
 function toPolicy(fields) {
   const curators = (fields.bannedCurators ?? []).flatMap(
-    (curator) => curator.address === null ? [] : [curator.address]
+    (curator2) => curator2.address === null ? [] : [curator2.address]
   );
   const bannedProtocols = listOrAbsent(fields.bannedProtocols);
   const bannedCurators = listOrAbsent(curators);
@@ -7124,13 +7340,23 @@ function toPolicy(fields) {
       fields.bannedProtocols ?? [],
       // A curator banned with an address is checked by that address only: its name gives no
       // ban word (a short or common first word would block other curators).
-      (fields.bannedCurators ?? []).filter((curator) => curator.address === null).map((curator) => curator.name)
+      (fields.bannedCurators ?? []).filter((curator2) => curator2.address === null).map((curator2) => curator2.name)
     )
   );
   const chain = perOrAbsent(fields.maxPerChainPct);
   const asset = perOrAbsent(fields.maxPerAssetPct);
+  const curator = curatorCapOf(fields.maxPerCuratorPct);
+  const floors = fields.minApyPctByChain;
+  const minApyPctByChain = floors && Object.keys(floors).length > 0 ? floors : void 0;
   const risk = riskOf(fields);
-  const { maxPaybackDays, maxMoveCostPct, minWithdrawableUsd, minApyPct, breachTolerancePp } = fields;
+  const {
+    maxPaybackDays,
+    maxMoveCostPct,
+    minWithdrawableUsd,
+    minApyPct,
+    breachTolerancePp,
+    minPoolAgeDays
+  } = fields;
   return {
     universe: {
       assets: fields.allowedAssets,
@@ -7140,13 +7366,17 @@ function toPolicy(fields) {
       ...curatorBanWordList ? { curatorBanWords: curatorBanWordList } : {},
       minPoolTvlUsd: fields.minPoolTvlUsd,
       ...typeof minWithdrawableUsd === "number" ? { minWithdrawableUsd } : {},
-      ...typeof minApyPct === "number" ? { minApyPct } : {}
+      ...typeof minApyPct === "number" ? { minApyPct } : {},
+      ...minApyPctByChain ? { minApyPctByChain } : {},
+      // BRV-3161: 0 days is no age limit (as in feasibility), so it sets no rule.
+      ...typeof minPoolAgeDays === "number" && minPoolAgeDays > 0 ? { minPoolAgeDays } : {}
     },
     caps: {
       pool: { any: fields.maxPerPoolPct },
       ...typeof fields.maxPerProtocolPct === "number" ? { protocol: { any: fields.maxPerProtocolPct } } : {},
       ...chain ? { chain } : {},
-      ...asset ? { asset } : {}
+      ...asset ? { asset } : {},
+      ...curator ? { curator } : {}
     },
     rebalance: {
       yieldWindowDays: WINDOW_DAYS[fields.yieldWindow],
@@ -7158,6 +7388,689 @@ function toPolicy(fields) {
       ...typeof maxMoveCostPct === "number" ? { maxMoveCostPct } : {}
     },
     ...risk ? { risk } : {}
+  };
+}
+
+// src/core/risk-inputs.ts
+var DAY_MS = 864e5;
+var DECIMAL = /^-?\d+(?:\.\d+)?$/;
+var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function at(value, ...path3) {
+  let current = value;
+  for (const key of path3) {
+    if (!isObject2(current)) {
+      return void 0;
+    }
+    current = current[key];
+  }
+  return current;
+}
+function envelopeValue(envelope) {
+  const value = at(envelope, "value");
+  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function poolKind(row) {
+  const categories = Array.isArray(row.categories) ? row.categories : [];
+  if (categories.includes("lending")) {
+    return "lending";
+  }
+  return categories.includes("vault") || categories.includes("savings") ? "vault" : "unknown";
+}
+function utcDay(ms, offset) {
+  const day = new Date(ms);
+  return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + offset)).toISOString().slice(0, 10);
+}
+function pointValue(point) {
+  if (!isObject2(point) || point.interpolated === true || point.projected === true) {
+    return void 0;
+  }
+  const v = point.v;
+  const value = typeof v === "string" && DECIMAL.test(v) ? Number(v) : v;
+  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function seriesOn(metric, days) {
+  const points = at(metric, "points");
+  if (!Array.isArray(points)) {
+    return void 0;
+  }
+  const values = [];
+  for (const day of days) {
+    const onDay = points.filter((point) => at(point, "t") === day);
+    const value = onDay.length === 1 ? pointValue(onDay[0]) : void 0;
+    if (value === void 0) {
+      return void 0;
+    }
+    values.push(value);
+  }
+  return values;
+}
+function windowDays(nowMs) {
+  return Array.from({ length: 8 }, (_unused, index) => utcDay(nowMs, index - 8));
+}
+function ageDays(row, nowMs) {
+  const since = typeof row.indexedSince === "string" ? Date.parse(row.indexedSince) : NaN;
+  if (!Number.isFinite(since) || since > nowMs) {
+    return void 0;
+  }
+  return Math.floor((nowMs - since) / DAY_MS);
+}
+function sharePriceChange(row, days) {
+  const values = seriesOn(at(row, "history", "sharePriceDaily"), [days[0] ?? "", days[7] ?? ""]);
+  const [start, end] = values ?? [];
+  if (start === void 0 || end === void 0 || start <= 0) {
+    return void 0;
+  }
+  return 100 * (end / start - 1);
+}
+function aumDrawdown(row, days) {
+  const values = seriesOn(at(row, "history", "totalAssetsDaily"), days);
+  if (values === void 0 || values.length === 0) {
+    return void 0;
+  }
+  let high = -Infinity;
+  let deepest = 0;
+  for (const value of values) {
+    high = Math.max(high, value);
+    if (high <= 0) {
+      return void 0;
+    }
+    deepest = Math.min(deepest, 100 * (value / high - 1));
+  }
+  return deepest;
+}
+function apy24hOf(row) {
+  return envelopeValue(at(row, "apyWindows", "24h"));
+}
+function apySpike(row) {
+  const seven = envelopeValue(at(row, "apyWindows", "7d"));
+  const day = apy24hOf(row);
+  return seven === void 0 || day === void 0 ? void 0 : Math.abs(seven - day);
+}
+function ruleInput(rule, row, nowMs) {
+  const days = windowDays(nowMs);
+  const raw = {
+    tvlUsd: () => envelopeValue(row.tvl),
+    ageDays: () => ageDays(row, nowMs),
+    utilizationPct: () => envelopeValue(at(row, "kpis", "utilizationPct")),
+    sharePriceChange7dPct: () => sharePriceChange(row, days),
+    aumDrawdown7dPct: () => aumDrawdown(row, days),
+    apy7dPct: () => envelopeValue(at(row, "apyWindows", "7d")),
+    apySpikePp: () => apySpike(row)
+  };
+  const value = raw[rule]();
+  if (value === void 0) {
+    return void 0;
+  }
+  const floor = riskRule(rule)?.highBelow;
+  if (floor !== void 0 && value < floor) {
+    return Math.min(round(value, 4), Math.floor(value * 1e4) / 1e4);
+  }
+  return round(value, 4);
+}
+
+// src/core/snapshot.ts
+var asSnapshotV2 = (snapshot) => ({
+  ...snapshot,
+  schema: "snapshot.output.v2"
+});
+var isObject3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var asObjects = (value) => Array.isArray(value) ? value.filter(isObject3) : [];
+var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+var isText = (value) => typeof value === "string" && value !== "";
+var isDecimal = (value) => typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value);
+var MAX_USD = Number.MAX_SAFE_INTEGER / 100;
+var usdAmount = (value) => {
+  if (!isDecimal(value)) {
+    return void 0;
+  }
+  const amount = Number(value);
+  return Number.isFinite(amount) && Math.abs(amount) <= MAX_USD ? amount : void 0;
+};
+var ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+var instant = (value) => {
+  const time = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isNaN(time) ? void 0 : time;
+};
+var isoInstant = (value) => typeof value === "string" && ISO_TIME.test(value) ? instant(value) : void 0;
+var MAX_ACTIVITY_PAGES = 10;
+var activityFileName = (n) => n === 1 ? "activity.json" : `activity-${String(n)}.json`;
+function savedAnswerProblem(json) {
+  if (!isObject3(json) || !isObject3(json.data)) {
+    return "no data object";
+  }
+  if (!isObject3(json.meta) || isoInstant(json.meta.asOf) === void 0) {
+    return "no meta.asOf time";
+  }
+  return void 0;
+}
+var dataOf = (json) => json.data ?? {};
+function oldestAsOf(answers) {
+  const times = answers.map((answer) => String(answer.meta.asOf));
+  return times.reduce(
+    (oldest, time) => (instant(time) ?? 0) < (instant(oldest) ?? 0) ? time : oldest
+  );
+}
+function strategyHoldings(strategy) {
+  const strategyName = isText(strategy.name) ? strategy.name : "unknown";
+  const usdByPool = /* @__PURE__ */ new Map();
+  const notes = [];
+  let leftOut = 0;
+  if (!Array.isArray(strategy.holdings)) {
+    leftOut += 1;
+    notes.push({
+      pool: "unknown",
+      code: "HOLDINGS_MISSING",
+      message: `account: ${strategyName} has no holdings list in the answer; its weights are unknown.`
+    });
+  }
+  const entries = Array.isArray(strategy.holdings) ? strategy.holdings : [];
+  for (const holding of entries) {
+    if (!isObject3(holding)) {
+      leftOut += 1;
+      notes.push({
+        pool: "unknown",
+        code: "HOLDING_MALFORMED",
+        message: `account: a holding in ${strategyName} is not an object; it is left out.`
+      });
+      continue;
+    }
+    if (!isText(holding.poolSlug)) {
+      leftOut += 1;
+      notes.push({
+        pool: "unknown",
+        code: "HOLDING_POOL_MISSING",
+        message: `account: a holding in ${strategyName} has no pool; it is left out.`
+      });
+      continue;
+    }
+    if (!isDecimal(holding.valueUsd)) {
+      leftOut += 1;
+      notes.push({
+        pool: holding.poolSlug,
+        code: "HOLDING_VALUE_MISSING",
+        message: `account: ${holding.poolSlug} in ${strategyName} has no value; it is left out.`
+      });
+      continue;
+    }
+    const usd2 = usdAmount(holding.valueUsd);
+    if (usd2 === void 0) {
+      leftOut += 1;
+      notes.push({
+        pool: holding.poolSlug,
+        code: "HOLDING_VALUE_INVALID",
+        message: `account: ${holding.poolSlug} in ${strategyName} has a value that is not a usable amount; it is left out.`
+      });
+      continue;
+    }
+    usdByPool.set(holding.poolSlug, (usdByPool.get(holding.poolSlug) ?? 0) + usd2);
+  }
+  const hidden = strategy.hiddenHoldingCount;
+  if (isNumber(hidden) && hidden > 0) {
+    notes.push({
+      pool: "unknown",
+      code: "HOLDINGS_HIDDEN",
+      message: `account: ${hidden} holdings of ${strategyName} are not in the answer; the weights may be incomplete.`
+    });
+  }
+  return { usdByPool, notes, leftOut };
+}
+function readStrategy(strategy, account) {
+  if (isText(strategy.name) && !account.strategyNames.includes(strategy.name)) {
+    account.strategyNames.push(strategy.name);
+  }
+  const read = strategyHoldings(strategy);
+  for (const [pool, usd2] of read.usdByPool) {
+    account.usdByPool.set(pool, (account.usdByPool.get(pool) ?? 0) + usd2);
+  }
+  account.notes.push(...read.notes);
+}
+var connectedWorkspaces = (accountJson) => asObjects(dataOf(accountJson).workspaces).filter((w) => w.connected === true);
+var byUsd = (a, b) => b.usd - a.usd || (a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0);
+function sharesOfWhole(rows) {
+  if (!rows.every((row) => Number.isFinite(row.usd * 100))) {
+    return rows.map(() => 0);
+  }
+  const cents = rows.map((row) => BigInt(Math.round(row.usd * 100)));
+  const total = cents.reduce((sum, value) => sum + value, BigInt(0));
+  if (rows.length === 0 || cents.some((value) => value <= BigInt(0))) {
+    const sum = rows.reduce((acc, row) => acc + row.usd, 0);
+    return rows.map((row) => sum === 0 ? 0 : round(row.usd / sum * 100, 2));
+  }
+  const whole = BigInt(1e4);
+  const parts = cents.map((value, index) => ({
+    index,
+    floor: value * whole / total,
+    remainder: value * whole % total,
+    cents: value,
+    pool: rows[index]?.pool ?? ""
+  }));
+  let left = Number(whole - parts.reduce((sum, part) => sum + part.floor, BigInt(0)));
+  const order = [...parts].sort(
+    (a, b) => a.remainder !== b.remainder ? a.remainder > b.remainder ? -1 : 1 : a.cents !== b.cents ? a.cents > b.cents ? -1 : 1 : a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0
+  );
+  const hundredths = parts.map((part) => Number(part.floor));
+  for (const part of order) {
+    if (left <= 0) {
+      break;
+    }
+    hundredths[part.index] = (hundredths[part.index] ?? 0) + 1;
+    left -= 1;
+  }
+  return hundredths.map((value) => round(value / 100, 2));
+}
+function strategyOf(accountJson, id) {
+  const strategy = connectedWorkspaces(accountJson).flatMap((workspace) => asObjects(workspace.strategies)).find((s) => s.strategyId === id);
+  if (!strategy) {
+    return void 0;
+  }
+  const read = strategyHoldings(strategy);
+  const rounded = [...read.usdByPool].map(([pool, usd2]) => ({ pool, usd: round(usd2, 2) })).filter((holding) => holding.usd !== 0);
+  const valueUsd = round(
+    rounded.reduce((sum, holding) => sum + holding.usd, 0),
+    2
+  );
+  const pcts = sharesOfWhole(rounded);
+  const holdings = rounded.map((holding, i) => ({ ...holding, pct: pcts[i] ?? 0 })).sort(byUsd);
+  const hidden = strategy.hiddenHoldingCount;
+  const name = isText(strategy.name) ? strategy.name : id;
+  const listedRows = Array.isArray(strategy.holdings) ? strategy.holdings.length : 0;
+  const valueNotes = strategyValueNotes(strategy, name, valueUsd, listedRows);
+  return {
+    block: {
+      id,
+      name,
+      valueUsd,
+      holdings,
+      partial: isNumber(hidden) && hidden > 0 || read.leftOut > 0 || valueNotes.length > 0
+    },
+    notes: [...strategy.status === "live" ? [] : read.notes, ...valueNotes]
+  };
+}
+function strategyValueNotes(strategy, name, listedUsd, listedRows) {
+  const notes = [];
+  const reported = usdAmount(strategy.valueUsd);
+  if (reported === void 0) {
+    notes.push({
+      pool: "unknown",
+      code: "STRATEGY_VALUE_MISSING",
+      message: `account: ${name} has no valueUsd in the answer, so its listed holdings cannot be checked against its value.`
+    });
+  } else if (listedRows === 0 && reported > 0) {
+    notes.push({
+      pool: "unknown",
+      code: "STRATEGY_VALUE_MISMATCH",
+      message: `account: ${name} lists no holding while its value is ${String(reported)} USD.`
+    });
+  } else if (Math.abs(listedUsd - reported) > strategyValueTolerance(reported) + 1e-9) {
+    notes.push({
+      pool: "unknown",
+      code: "STRATEGY_VALUE_MISMATCH",
+      message: `account: ${name}'s listed holdings add up to ${String(listedUsd)} USD, not its value of ${String(reported)} USD.`
+    });
+  }
+  const poolCount = strategy.poolCount;
+  const countsHeld = strategy.allocationSource === null || strategy.allocationSource === void 0 || strategy.allocationSource === "composition_actual";
+  if (countsHeld && isNumber(poolCount) && listedRows < poolCount) {
+    notes.push({
+      pool: "unknown",
+      code: "STRATEGY_POOLS_MISSING",
+      message: `account: ${name} lists ${String(listedRows)} holdings for its ${String(poolCount)} pools.`
+    });
+  }
+  return notes;
+}
+function readAccount(accountJson) {
+  const account = {
+    usdByPool: /* @__PURE__ */ new Map(),
+    holdingsUsd: 0,
+    idleUsd: 0,
+    allIdle: true,
+    connectedCount: 0,
+    totalsUsd: [],
+    allTotals: true,
+    notes: [],
+    strategyNames: [],
+    waiting: void 0
+  };
+  const connected = connectedWorkspaces(accountJson);
+  account.connectedCount = connected.length;
+  for (const workspace of connected) {
+    const idle = usdAmount(workspace.idleUsd);
+    if (idle !== void 0) {
+      account.idleUsd += idle;
+    } else {
+      account.allIdle = false;
+    }
+    const total = usdAmount(workspace.totalValueUsd);
+    if (total !== void 0) {
+      account.totalsUsd.push(total);
+    } else {
+      account.allTotals = false;
+    }
+    if (Array.isArray(workspace.changes)) {
+      const rows = asObjects(workspace.changes);
+      account.waiting = (account.waiting ?? 0) + rows.length;
+    }
+    for (const strategy of asObjects(workspace.strategies)) {
+      if (strategy.status === "live") {
+        readStrategy(strategy, account);
+      }
+    }
+  }
+  return account;
+}
+function buildHoldings(account) {
+  const rounded = [...account.usdByPool].map(([pool, sum]) => ({ pool, usd: round(sum, 2) })).filter((holding) => holding.usd !== 0);
+  const holdingsUsd = rounded.reduce((sum, holding) => sum + holding.usd, 0);
+  const partial = !(account.allTotals && account.totalsUsd.length > 0);
+  const totalUsd = partial ? round(holdingsUsd + account.idleUsd, 2) : round(
+    account.totalsUsd.reduce((sum, value) => sum + value, 0),
+    2
+  );
+  const holdings = rounded.map((holding) => ({
+    ...holding,
+    pct: totalUsd === 0 ? 0 : round(holding.usd / totalUsd * 100, 2)
+  })).sort(byUsd);
+  return { totalUsd, holdings, partial };
+}
+var REBALANCE_TYPES = ["rebalance", "change"];
+var FINISHED_OUTCOMES = ["done", "partly_done"];
+function finishedRebalanceTime(row) {
+  if (!isObject3(row)) {
+    return void 0;
+  }
+  const outcome = row.outcome;
+  const finished = REBALANCE_TYPES.includes(row.type) && (outcome === void 0 || outcome === null || FINISHED_OUTCOMES.includes(outcome));
+  if (!finished) {
+    return void 0;
+  }
+  const time = [row.finalAt, row.recordedAt, row.landedAt].find((t) => isoInstant(t) !== void 0);
+  return typeof time === "string" ? time : void 0;
+}
+function transactionsFailed(activityJson) {
+  const unavailable = activityJson.unavailable;
+  return Array.isArray(unavailable) && asObjects(unavailable).some(
+    (entry) => typeof entry.path === "string" && (entry.path === "transactions" || entry.path.startsWith("transactions[") || entry.path === "data.transactions" || entry.path.startsWith("data.transactions["))
+  );
+}
+var later = (a, b) => a === null || b !== null && (instant(b) ?? 0) > (instant(a) ?? 0) ? b : a;
+function latestOnPage(activityJson) {
+  let latest = null;
+  for (const row of asObjects(dataOf(activityJson).transactions)) {
+    latest = later(latest, finishedRebalanceTime(row) ?? null);
+  }
+  return latest;
+}
+function lastRebalance(pages) {
+  let latest = null;
+  for (const [i, page] of pages.entries()) {
+    if (!Array.isArray(dataOf(page).transactions) || transactionsFailed(page)) {
+      return { at: latest ?? void 0 };
+    }
+    latest = later(latest, latestOnPage(page));
+    const cursor = dataOf(page).nextCursor;
+    if (typeof cursor !== "string" || cursor === "") {
+      return { at: latest };
+    }
+    if (i === pages.length - 1 && latest === null) {
+      return { at: void 0, more: { cursor, pagesRead: i + 1 } };
+    }
+  }
+  return { at: latest ?? void 0 };
+}
+function activityNote(more) {
+  if (more.pagesRead >= MAX_ACTIVITY_PAGES) {
+    return {
+      pool: "activity",
+      code: "ACTIVITY_PAGE_LIMIT",
+      message: `activity: no finished rebalance on the ${String(more.pagesRead)} pages read, the most snapshot reads; the last rebalance is unknown.`
+    };
+  }
+  const next = activityFileName(more.pagesRead + 1);
+  return {
+    pool: "activity",
+    code: "ACTIVITY_MORE_PAGES",
+    message: `activity: no finished rebalance on the ${String(more.pagesRead)} page(s) read and Brava has older rows (cursor ${more.cursor}); call brava_activity with the same arguments plus "cursor": "${more.cursor}", save the answer as ${next} and run snapshot again.`
+  };
+}
+var REQUIRED_POOL_KEYS = ["poolSlug", "name", "chain", "asset", "project"];
+var present = (value) => value !== void 0 && value !== null;
+var nested = (row, key) => isObject3(row[key]) ? row[key] : {};
+function invalidValue(row) {
+  const windows = nested(row, "apyWindows");
+  const checks = [
+    ["apy", nested(row, "apy").value],
+    ["tvl", nested(row, "tvl").value],
+    ["apyWindows.30d", nested(windows, "30d").value]
+  ];
+  return checks.find(([, value]) => present(value) && !isNumber(value))?.[0];
+}
+function apy30d(row) {
+  const window30 = nested(nested(row, "apyWindows"), "30d").value;
+  if (isNumber(window30)) {
+    return round(window30, 4);
+  }
+  const apy = nested(row, "apy");
+  if (apy.window === "30d" && isNumber(apy.value)) {
+    return round(apy.value, 4);
+  }
+  return meanOfLastPoints(row, 30);
+}
+function meanOfLastPoints(row, days) {
+  const points = asObjects(nested(nested(row, "history"), "apyDailyPct").points).filter((point) => isNumber(point.v) && instant(point.t) !== void 0).sort((a, b) => (instant(a.t) ?? 0) - (instant(b.t) ?? 0)).slice(-days);
+  if (points.length < days) {
+    return void 0;
+  }
+  return round(points.reduce((sum, point) => sum + point.v, 0) / days, 4);
+}
+var invalid7d = (row) => {
+  const window7 = nested(nested(row, "apyWindows"), "7d").value;
+  return present(window7) && !isNumber(window7);
+};
+var SOFT_VALUES = [
+  {
+    field: "availableLiquidityUsd",
+    value: (row) => nested(row, "availableLiquidityUsd").value,
+    what: "its withdrawable money is left out"
+  },
+  {
+    field: "apyWindows.24h",
+    value: (row) => nested(nested(row, "apyWindows"), "24h").value,
+    what: "its 24-hour yield is left out"
+  },
+  // BRV-3161: a broken 90-day yield leaves only `apy90dPct` out, like the 24-hour one.
+  {
+    field: "apyWindows.90d",
+    value: (row) => nested(nested(row, "apyWindows"), "90d").value,
+    what: "its 90-day yield is left out"
+  }
+];
+function apy90d(row) {
+  const window90 = nested(nested(row, "apyWindows"), "90d").value;
+  return isNumber(window90) ? round(window90, 4) : void 0;
+}
+function apy7d(row) {
+  const window7 = nested(nested(row, "apyWindows"), "7d").value;
+  if (isNumber(window7)) {
+    return round(window7, 4);
+  }
+  if (invalid7d(row)) {
+    return void 0;
+  }
+  const apy = nested(row, "apy");
+  if (apy.window === "7d" && isNumber(apy.value)) {
+    return round(apy.value, 4);
+  }
+  return meanOfLastPoints(row, 7);
+}
+function poolStatus(row) {
+  if (row.shutdown === true || row.stage === "winding_down" || row.stage === "archived") {
+    return "closed";
+  }
+  if (row.withdrawalState === "paused" || row.depositsEnabled === false) {
+    return "paused";
+  }
+  if (row.stage === "live" && row.withdrawalState === "open") {
+    return "active";
+  }
+  return void 0;
+}
+var CURATED_FAMILIES = /* @__PURE__ */ new Set(["morpho", "euler", "maple", "lagoon"]);
+var curatedProtocol = (project) => typeof project === "string" && CURATED_FAMILIES.has(protocolFamily(project));
+function buildPool(row, asOfMs) {
+  const apyPct = apy30d(row);
+  const apy90dPct = apy90d(row);
+  const age = asOfMs === void 0 ? void 0 : ageDays(row, asOfMs);
+  const apy7dPct = apy7d(row);
+  const apy24hPct = apy24hOf(row);
+  const tvl = nested(row, "tvl").value;
+  const withdrawable = nested(row, "availableLiquidityUsd").value;
+  const status = poolStatus(row);
+  return {
+    pool: row.poolSlug,
+    name: row.name,
+    chain: row.chain,
+    asset: row.asset,
+    protocol: row.project,
+    ...apyPct !== void 0 ? { apyPct } : {},
+    ...apy7dPct !== void 0 ? { apy7dPct } : {},
+    ...isNumber(tvl) ? { tvlUsd: round(tvl, 2) } : {},
+    ...isNumber(withdrawable) ? { withdrawableUsd: round(withdrawable, 2) } : {},
+    ...apy24hPct !== void 0 ? { apy24hPct } : {},
+    // A null curator Brava has not read yet (`governance_not_indexed`) is unknown, not "none" (BRV-3137).
+    ...typeof row.curator === "string" ? { curator: row.curator.toLowerCase() } : row.curator === null && !(row.curatorReason === "governance_not_indexed" && curatedProtocol(row.project)) ? { curator: null } : {},
+    // BRV-3137: the curator's name only when Brava gives one, so a null name changes no golden.
+    ...isText(row.curatorName) && row.curatorName.trim() !== "" ? { curatorName: row.curatorName.trim() } : {},
+    ...status !== void 0 ? { status } : {},
+    // BRV-3161 (snapshot v2): the 90-day yield and the pool's age, each only when known.
+    ...apy90dPct !== void 0 ? { apy90dPct } : {},
+    ...age !== void 0 ? { ageDays: age } : {}
+  };
+}
+function rowProblem(row, kept) {
+  const missing = REQUIRED_POOL_KEYS.find((key) => !isText(row[key]));
+  if (missing === "poolSlug") {
+    return {
+      pool: "unknown",
+      code: "POOL_FIELD_MISSING",
+      message: "markets: a pool row has no poolSlug; the pool is left out."
+    };
+  }
+  const pool = row.poolSlug;
+  if (missing !== void 0) {
+    return {
+      pool,
+      code: "POOL_FIELD_MISSING",
+      message: `markets: ${pool} has no ${missing}; the pool is left out.`
+    };
+  }
+  const invalid3 = invalidValue(row);
+  if (invalid3 !== void 0) {
+    return {
+      pool,
+      code: "POOL_VALUE_INVALID",
+      message: `markets: ${pool} has a ${invalid3} that is not a number; the pool is left out.`
+    };
+  }
+  if (kept.has(pool)) {
+    return {
+      pool,
+      code: "POOL_DUPLICATE",
+      message: `markets: ${pool} appears twice; the second row is left out.`
+    };
+  }
+  return void 0;
+}
+function keptMarketRow(marketsJson, slug) {
+  const rows = isObject3(marketsJson) && isObject3(marketsJson.data) ? marketsJson.data.pools : void 0;
+  return asObjects(rows).find(
+    (row) => row.poolSlug === slug && rowProblem(row, /* @__PURE__ */ new Set()) === void 0
+  );
+}
+function readMarkets(marketsJson) {
+  const pools = [];
+  const notes = [];
+  const kept = /* @__PURE__ */ new Set();
+  const asOfMs = isObject3(marketsJson) && isObject3(marketsJson.meta) ? isoInstant(marketsJson.meta.asOf) : void 0;
+  for (const row of asObjects(dataOf(marketsJson).pools)) {
+    const problem = rowProblem(row, kept);
+    if (problem) {
+      notes.push(problem);
+      continue;
+    }
+    const pool = buildPool(row, asOfMs);
+    kept.add(pool.pool);
+    pools.push(pool);
+    if (invalid7d(row)) {
+      notes.push({
+        pool: pool.pool,
+        code: "POOL_VALUE_INVALID",
+        message: `markets: ${pool.pool} has an apyWindows.7d that is not a number; its 7-day yield is left out.`
+      });
+    }
+    for (const soft of SOFT_VALUES) {
+      const value = soft.value(row);
+      if (present(value) && !isNumber(value)) {
+        notes.push({
+          pool: pool.pool,
+          code: "POOL_VALUE_INVALID",
+          message: `markets: ${pool.pool} has an ${soft.field} that is not a number; ${soft.what}.`
+        });
+      }
+    }
+    if (pool.apyPct === void 0) {
+      notes.push({
+        pool: pool.pool,
+        code: "APY_30D_UNKNOWN",
+        message: `markets: ${pool.pool} has no 30-day yield; its yield is unknown.`
+      });
+    }
+  }
+  return { pools, notes };
+}
+function buildSnapshot(input) {
+  const strategy = input.strategy === void 0 ? void 0 : strategyOf(input.account, input.strategy);
+  if (input.strategy !== void 0 && strategy === void 0) {
+    return { unknownStrategy: true };
+  }
+  const account = readAccount(input.account);
+  const { totalUsd, holdings, partial } = buildHoldings(account);
+  const markets = readMarkets(input.markets);
+  const keptPools = new Set(markets.pools.map((pool) => pool.pool));
+  const heldNotes = holdings.filter((holding) => !keptPools.has(holding.pool)).map((holding) => ({
+    pool: holding.pool,
+    code: "HELD_POOL_NOT_IN_MARKETS",
+    message: `markets: ${holding.pool} is held but has no market data.`
+  }));
+  const rebalance = lastRebalance(input.activity);
+  return {
+    schema: "snapshot.output.v2",
+    ok: true,
+    asOf: oldestAsOf([input.account, input.markets, ...input.activity]),
+    portfolio: {
+      totalUsd,
+      ...account.allIdle && account.connectedCount > 0 ? { idleUsd: round(account.idleUsd, 2) } : {},
+      holdings,
+      strategyNames: account.strategyNames,
+      ...account.waiting !== void 0 ? { waitingForSignature: account.waiting } : {},
+      ...rebalance.at !== void 0 ? { lastRebalanceAt: rebalance.at } : {},
+      ...strategy ? { strategy: strategy.block } : {}
+    },
+    pools: markets.pools,
+    notes: [
+      ...account.notes,
+      ...strategy?.notes ?? [],
+      ...partial ? [
+        {
+          pool: "unknown",
+          code: "TOTAL_PARTIAL",
+          message: "account: Brava did not return the total balance; the total is the listed holdings plus idle money and may be too low."
+        }
+      ] : [],
+      ...markets.notes,
+      ...heldNotes,
+      ...rebalance.more ? [activityNote(rebalance.more)] : []
+    ]
   };
 }
 
@@ -7218,7 +8131,15 @@ function parse(text2, shape) {
   const reason = parsed.error.issues.map((issue) => `${issue.path.join(".") || "the file"}: ${issue.message}`).join("; ");
   return { ok: false, reason };
 }
-function utcDay(time) {
+function snapshotContractOf(text2) {
+  try {
+    const json = JSON.parse(text2);
+    return isPlainObject(json) && json.schema === "snapshot.output.v2" ? snapshotOutputV2 : snapshotOutput;
+  } catch {
+    return snapshotOutput;
+  }
+}
+function utcDay2(time) {
   if (typeof time !== "string") {
     return void 0;
   }
@@ -7239,13 +8160,13 @@ function readGrades(text2, expect) {
       next: regrade
     };
   }
-  const gradedOn = utcDay(grades2.now);
+  const gradedOn = utcDay2(grades2.now);
   if (gradedOn === void 0) {
     return { ok: false, reason: `its now (${grades2.now}) is not a real time`, next: regrade };
   }
-  const nowDay = expect.now === void 0 ? void 0 : utcDay(expect.now);
+  const nowDay = expect.now === void 0 ? void 0 : utcDay2(expect.now);
   if (expect.snapshotAsOf !== void 0) {
-    const snapshotOn = utcDay(expect.snapshotAsOf);
+    const snapshotOn = utcDay2(expect.snapshotAsOf);
     if (nowDay !== void 0 && snapshotOn !== void 0 && snapshotOn !== nowDay) {
       return {
         ok: false,
@@ -7262,7 +8183,7 @@ function readGrades(text2, expect) {
     }
   }
   if (expect.now !== void 0) {
-    const nowOn = utcDay(expect.now);
+    const nowOn = utcDay2(expect.now);
     if (nowOn !== gradedOn) {
       return {
         ok: false,
@@ -7310,8 +8231,8 @@ function readDecisionFiles(label, paths, reader) {
   }
   const text2 = (field) => read.find((file) => file.field === field)?.text ?? "";
   const mandate = readMandate(text2("mandate"), paths.mandate);
-  const snapshotJson = parse(text2("snapshot"), snapshotOutput);
-  const snapshot = snapshotJson.ok ? decisionSnapshot(snapshotJson.value) : snapshotJson;
+  const snapshotJson = parse(text2("snapshot"), snapshotContractOf(text2("snapshot")));
+  const snapshot = snapshotJson.ok ? decisionSnapshot(asSnapshotV2(snapshotJson.value)) : snapshotJson;
   const proposalJson = paths.proposal === void 0 ? void 0 : parse(text2("proposal"), proposalFile);
   const proposal = proposalJson?.ok ? decisionProposal(proposalJson.value.weights) : proposalJson;
   const results = [
@@ -7663,11 +8584,12 @@ function limitsOf(policy, ordered, room) {
   const groups = /* @__PURE__ */ new Map();
   ordered.forEach((pool, index) => {
     for (const dimension of CAP_DIMENSIONS) {
-      const cap = capOf(policy, dimension, keyOf(pool, dimension));
+      const poolKey = keyOf(pool, dimension);
+      const cap = capOf(policy, dimension, poolKey);
       if (cap === void 0) {
         continue;
       }
-      const key = `${dimension}:${groupOf(dimension, keyOf(pool, dimension))}`;
+      const key = `${dimension}:${groupOf(dimension, poolKey)}`;
       const group = groups.get(key) ?? {
         members: /* @__PURE__ */ new Set(),
         max: capHundredths(lowered(cap, room))
@@ -7815,7 +8737,7 @@ function exclusionOf(policy, pool, bannedByName) {
   if (pool.status === "closed") {
     return "POOL_CLOSED";
   }
-  if (!includesNoCase(universe.assets ?? [], pool.asset)) {
+  if (!assetAllowed(universe.assets ?? [], pool.asset)) {
     return "ASSET_NOT_ALLOWED";
   }
   if (!includesNoCase(universe.chains ?? [], pool.chain)) {
@@ -7837,6 +8759,9 @@ function exclusionOf(policy, pool, bannedByName) {
   if (byName !== void 0) {
     return byName;
   }
+  if (policy.caps.curator !== void 0 && (pool.curator === void 0 || pool.curator === "")) {
+    return "UNKNOWN_CURATOR";
+  }
   if (universe.minPoolTvlUsd !== void 0) {
     if (pool.tvlUsd === void 0) {
       return "UNKNOWN_TVL";
@@ -7853,10 +8778,19 @@ function exclusionOf(policy, pool, bannedByName) {
       return "LIQUIDITY_TOO_LOW";
     }
   }
+  if (universe.minPoolAgeDays !== void 0) {
+    if (pool.ageDays === void 0) {
+      return "UNKNOWN_AGE";
+    }
+    if (pool.ageDays < universe.minPoolAgeDays) {
+      return "POOL_TOO_YOUNG";
+    }
+  }
   if (pool.apyPct === void 0) {
     return "UNKNOWN_YIELD";
   }
-  if (universe.minApyPct !== void 0 && pool.apyPct < universe.minApyPct) {
+  const floor = apyFloorOf(universe, pool.chain);
+  if (floor !== void 0 && pool.apyPct < floor) {
     return "APY_TOO_LOW";
   }
   if (riskGradeOf(policy, pool) === "excluded") {
@@ -7914,14 +8848,19 @@ function priceMove(costUsd, totalUsd, gainPp) {
 }
 
 // src/core/decide.ts
-var DAY_MS = 864e5;
+var DAY_MS2 = 864e5;
 var SHARE_LIMIT = /^(cap\.|risk\.highShare$)/;
 var SHARE_FLOOR = "risk.lowShare";
+var YIELD_FLOOR = /^universe\.minApyPct:/;
+var DAY_WINDOW = 1;
 var EPSILON_PP = 1e-9;
 function breachToleranceOf(policy) {
   return policy.rebalance.breachTolerancePp ?? HEADROOM_PP;
 }
 function pastTolerance(rule, tolerancePp) {
+  if (YIELD_FLOOR.test(rule.rule)) {
+    return true;
+  }
   if (typeof rule.actual !== "number" || typeof rule.limit !== "number") {
     return true;
   }
@@ -7967,7 +8906,10 @@ function sameWeights(a, b) {
   const right = asSet(b);
   return left.size === right.size && [...left].every((entry) => right.has(entry));
 }
-function isShareLimit(rule) {
+function isShareLimit(rule, windowDays2) {
+  if (windowDays2 === DAY_WINDOW && YIELD_FLOOR.test(rule)) {
+    return true;
+  }
   return SHARE_LIMIT.test(rule) || rule === SHARE_FLOOR;
 }
 function breachLine(rule) {
@@ -7975,7 +8917,7 @@ function breachLine(rule) {
   if (typeof actual !== "number" || typeof limit !== "number") {
     return `${rule.rule} is ${String(actual)} against a limit of ${String(limit)}`;
   }
-  const floor = rule.rule === "risk.lowShare";
+  const floor = rule.rule === "risk.lowShare" || YIELD_FLOOR.test(rule.rule);
   const exact2 = floor ? limit - actual : actual - limit;
   const rounded = round4(exact2);
   const points = rounded === 0 && exact2 !== 0 ? exact2.toFixed(9).replace(/0+$/, "") : String(rounded);
@@ -8038,7 +8980,7 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
   if (pools === void 0) {
     return insufficient(
       "YIELD_WINDOW_UNAVAILABLE",
-      [`snapshot.pools[].apy${windowDays2}d`],
+      [windowFieldName(windowDays2)],
       "a 30-day yield window would let the engine decide"
     );
   }
@@ -8062,8 +9004,8 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
   const known = checkHoldings(policy, portfolio.holdings, pools).rules.filter(
     (rule) => rule.result === "fail" && rule.actual !== null && !doubtRules.has(rule.rule)
   );
-  const shareBreaches = known.filter((rule) => isShareLimit(rule.rule));
-  const universeBreach = known.some((rule) => !isShareLimit(rule.rule));
+  const shareBreaches = known.filter((rule) => isShareLimit(rule.rule, windowDays2));
+  const universeBreach = known.some((rule) => !isShareLimit(rule.rule, windowDays2));
   const doubtHolds = doubted.length > 0 && !(breachForcesMove && universeBreach);
   const target = allocate(policy, eligiblePools(policy, pools).eligible);
   if (!target.ok) {
@@ -8141,14 +9083,14 @@ function decide(policy, portfolio, snapshotPools, now, quote) {
     if (typeof last !== "string") {
       return void 0;
     }
-    const endMs = new Date(last).getTime() + minDaysBetweenMoves * DAY_MS;
+    const endMs = new Date(last).getTime() + minDaysBetweenMoves * DAY_MS2;
     return new Date(now).getTime() < endMs ? new Date(endMs).toISOString() : void 0;
   };
   const unforced = () => {
     if (atTarget) {
       return hold(
         "AT_TARGET",
-        `a pool with a higher ${String(windowDays2)}-day yield within the caps would give REBALANCE`
+        `a pool with a higher ${windowWords(windowDays2)} yield within the caps would give REBALANCE`
       );
     }
     if (gainPp < minGainPp) {
@@ -8581,140 +9523,24 @@ function runFacts(request, deps) {
     deps.reader,
     checked.input.snapshot,
     "--snapshot",
-    snapshotOutput,
+    // BRV-3161: a v2 snapshot, or a v1 one v0.2.x wrote.
+    snapshotOutputAnyVersion,
     {
       label: "facts",
-      contractName: "snapshot.output.v1",
+      contractName: "snapshot.output.v2 or snapshot.output.v1",
       next: "run brava-treasury snapshot --in <folder> --out <file> first"
     }
   );
   if (!read.ok) {
     return read.error;
   }
-  const answer = buildFacts(read.value);
+  const answer = buildFacts(asSnapshotV2(read.value));
   const checkedAnswer = checkOutput("facts", factsOutput, answer);
   if (!checkedAnswer.ok) {
     return checkedAnswer;
   }
   const failed2 = writeOut(deps.writer, checked.input.out, jsonText(answer), "facts");
   return failed2 ?? answer;
-}
-
-// src/core/risk-inputs.ts
-var DAY_MS2 = 864e5;
-var DECIMAL = /^-?\d+(?:\.\d+)?$/;
-var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function at(value, ...path3) {
-  let current = value;
-  for (const key of path3) {
-    if (!isObject2(current)) {
-      return void 0;
-    }
-    current = current[key];
-  }
-  return current;
-}
-function envelopeValue(envelope) {
-  const value = at(envelope, "value");
-  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
-}
-function poolKind(row) {
-  const categories = Array.isArray(row.categories) ? row.categories : [];
-  if (categories.includes("lending")) {
-    return "lending";
-  }
-  return categories.includes("vault") || categories.includes("savings") ? "vault" : "unknown";
-}
-function utcDay2(ms, offset) {
-  const day = new Date(ms);
-  return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + offset)).toISOString().slice(0, 10);
-}
-function pointValue(point) {
-  if (!isObject2(point) || point.interpolated === true || point.projected === true) {
-    return void 0;
-  }
-  const v = point.v;
-  const value = typeof v === "string" && DECIMAL.test(v) ? Number(v) : v;
-  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
-}
-function seriesOn(metric, days) {
-  const points = at(metric, "points");
-  if (!Array.isArray(points)) {
-    return void 0;
-  }
-  const values = [];
-  for (const day of days) {
-    const onDay = points.filter((point) => at(point, "t") === day);
-    const value = onDay.length === 1 ? pointValue(onDay[0]) : void 0;
-    if (value === void 0) {
-      return void 0;
-    }
-    values.push(value);
-  }
-  return values;
-}
-function windowDays(nowMs) {
-  return Array.from({ length: 8 }, (_unused, index) => utcDay2(nowMs, index - 8));
-}
-function ageDays(row, nowMs) {
-  const since = typeof row.indexedSince === "string" ? Date.parse(row.indexedSince) : NaN;
-  if (!Number.isFinite(since) || since > nowMs) {
-    return void 0;
-  }
-  return Math.floor((nowMs - since) / DAY_MS2);
-}
-function sharePriceChange(row, days) {
-  const values = seriesOn(at(row, "history", "sharePriceDaily"), [days[0] ?? "", days[7] ?? ""]);
-  const [start, end] = values ?? [];
-  if (start === void 0 || end === void 0 || start <= 0) {
-    return void 0;
-  }
-  return 100 * (end / start - 1);
-}
-function aumDrawdown(row, days) {
-  const values = seriesOn(at(row, "history", "totalAssetsDaily"), days);
-  if (values === void 0 || values.length === 0) {
-    return void 0;
-  }
-  let high = -Infinity;
-  let deepest = 0;
-  for (const value of values) {
-    high = Math.max(high, value);
-    if (high <= 0) {
-      return void 0;
-    }
-    deepest = Math.min(deepest, 100 * (value / high - 1));
-  }
-  return deepest;
-}
-function apy24hOf(row) {
-  return envelopeValue(at(row, "apyWindows", "24h"));
-}
-function apySpike(row) {
-  const seven = envelopeValue(at(row, "apyWindows", "7d"));
-  const day = apy24hOf(row);
-  return seven === void 0 || day === void 0 ? void 0 : Math.abs(seven - day);
-}
-function ruleInput(rule, row, nowMs) {
-  const days = windowDays(nowMs);
-  const raw = {
-    tvlUsd: () => envelopeValue(row.tvl),
-    ageDays: () => ageDays(row, nowMs),
-    utilizationPct: () => envelopeValue(at(row, "kpis", "utilizationPct")),
-    sharePriceChange7dPct: () => sharePriceChange(row, days),
-    aumDrawdown7dPct: () => aumDrawdown(row, days),
-    apy7dPct: () => envelopeValue(at(row, "apyWindows", "7d")),
-    apySpikePp: () => apySpike(row)
-  };
-  const value = raw[rule]();
-  if (value === void 0) {
-    return void 0;
-  }
-  const floor = riskRule(rule)?.highBelow;
-  if (floor !== void 0 && value < floor) {
-    return Math.min(round(value, 4), Math.floor(value * 1e4) / 1e4);
-  }
-  return round(value, 4);
 }
 
 // src/core/risk-grade.ts
@@ -8877,7 +9703,7 @@ function readGradeMandate(text2, path3) {
   }
   return { ok: true, doc, risk: fields.riskRules };
 }
-function readMarkets(text2, path3, nowMs) {
+function readMarkets2(text2, path3, nowMs) {
   const next = "save brava_markets again today (detail mode, include kpis, history) to this file";
   const json = parseJson(text2);
   const data = isPlainObject(json) ? json.data : void 0;
@@ -8936,7 +9762,7 @@ function runGrade(request, deps) {
   if (!mandate.ok) {
     return mandate.error;
   }
-  const markets = readMarkets(texts.markets, marketsPath, nowMs);
+  const markets = readMarkets2(texts.markets, marketsPath, nowMs);
   if (!markets.ok) {
     return markets.error;
   }
@@ -9098,6 +9924,9 @@ function coinListProblem(allowedAssets, bravaCoins) {
   if (!Array.isArray(allowedAssets) || !allowedAssets.every((c) => typeof c === "string")) {
     return void 0;
   }
+  if (isAnyAsset(allowedAssets)) {
+    return void 0;
+  }
   const missing = allowedAssets.filter((coin) => !includesNoCase(bravaCoins, coin));
   if (missing.length === 0) {
     return void 0;
@@ -9109,556 +9938,25 @@ function coinListProblem(allowedAssets, bravaCoins) {
     message: `${names} ${missing.length === 1 ? "is not a coin" : "are not coins"} Brava has, so no pool would match. Brava's coins: ${bravaCoins.join(", ")}. Pick each coin from that list, written exactly as Brava gives it.`
   };
 }
-
-// src/core/snapshot.ts
-var isObject3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var asObjects = (value) => Array.isArray(value) ? value.filter(isObject3) : [];
-var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
-var isText = (value) => typeof value === "string" && value !== "";
-var isDecimal = (value) => typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value);
-var MAX_USD = Number.MAX_SAFE_INTEGER / 100;
-var usdAmount = (value) => {
-  if (!isDecimal(value)) {
+function coinCapProblem(allowedAssets, maxPerAssetPct, bravaCoins) {
+  if (!Array.isArray(allowedAssets) || !isAnyAsset(allowedAssets) || typeof maxPerAssetPct !== "object" || maxPerAssetPct === null || Array.isArray(maxPerAssetPct)) {
     return void 0;
   }
-  const amount = Number(value);
-  return Number.isFinite(amount) && Math.abs(amount) <= MAX_USD ? amount : void 0;
-};
-var ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-var instant = (value) => {
-  const time = typeof value === "string" ? Date.parse(value) : NaN;
-  return Number.isNaN(time) ? void 0 : time;
-};
-var isoInstant = (value) => typeof value === "string" && ISO_TIME.test(value) ? instant(value) : void 0;
-var MAX_ACTIVITY_PAGES = 10;
-var activityFileName = (n) => n === 1 ? "activity.json" : `activity-${String(n)}.json`;
-function savedAnswerProblem(json) {
-  if (!isObject3(json) || !isObject3(json.data)) {
-    return "no data object";
-  }
-  if (!isObject3(json.meta) || isoInstant(json.meta.asOf) === void 0) {
-    return "no meta.asOf time";
-  }
-  return void 0;
-}
-var dataOf = (json) => json.data ?? {};
-function oldestAsOf(answers) {
-  const times = answers.map((answer) => String(answer.meta.asOf));
-  return times.reduce(
-    (oldest, time) => (instant(time) ?? 0) < (instant(oldest) ?? 0) ? time : oldest
-  );
-}
-function strategyHoldings(strategy) {
-  const strategyName = isText(strategy.name) ? strategy.name : "unknown";
-  const usdByPool = /* @__PURE__ */ new Map();
-  const notes = [];
-  let leftOut = 0;
-  if (!Array.isArray(strategy.holdings)) {
-    leftOut += 1;
-    notes.push({
-      pool: "unknown",
-      code: "HOLDINGS_MISSING",
-      message: `account: ${strategyName} has no holdings list in the answer; its weights are unknown.`
-    });
-  }
-  const entries = Array.isArray(strategy.holdings) ? strategy.holdings : [];
-  for (const holding of entries) {
-    if (!isObject3(holding)) {
-      leftOut += 1;
-      notes.push({
-        pool: "unknown",
-        code: "HOLDING_MALFORMED",
-        message: `account: a holding in ${strategyName} is not an object; it is left out.`
-      });
-      continue;
-    }
-    if (!isText(holding.poolSlug)) {
-      leftOut += 1;
-      notes.push({
-        pool: "unknown",
-        code: "HOLDING_POOL_MISSING",
-        message: `account: a holding in ${strategyName} has no pool; it is left out.`
-      });
-      continue;
-    }
-    if (!isDecimal(holding.valueUsd)) {
-      leftOut += 1;
-      notes.push({
-        pool: holding.poolSlug,
-        code: "HOLDING_VALUE_MISSING",
-        message: `account: ${holding.poolSlug} in ${strategyName} has no value; it is left out.`
-      });
-      continue;
-    }
-    const usd2 = usdAmount(holding.valueUsd);
-    if (usd2 === void 0) {
-      leftOut += 1;
-      notes.push({
-        pool: holding.poolSlug,
-        code: "HOLDING_VALUE_INVALID",
-        message: `account: ${holding.poolSlug} in ${strategyName} has a value that is not a usable amount; it is left out.`
-      });
-      continue;
-    }
-    usdByPool.set(holding.poolSlug, (usdByPool.get(holding.poolSlug) ?? 0) + usd2);
-  }
-  const hidden = strategy.hiddenHoldingCount;
-  if (isNumber(hidden) && hidden > 0) {
-    notes.push({
-      pool: "unknown",
-      code: "HOLDINGS_HIDDEN",
-      message: `account: ${hidden} holdings of ${strategyName} are not in the answer; the weights may be incomplete.`
-    });
-  }
-  return { usdByPool, notes, leftOut };
-}
-function readStrategy(strategy, account) {
-  if (isText(strategy.name) && !account.strategyNames.includes(strategy.name)) {
-    account.strategyNames.push(strategy.name);
-  }
-  const read = strategyHoldings(strategy);
-  for (const [pool, usd2] of read.usdByPool) {
-    account.usdByPool.set(pool, (account.usdByPool.get(pool) ?? 0) + usd2);
-  }
-  account.notes.push(...read.notes);
-}
-var connectedWorkspaces = (accountJson) => asObjects(dataOf(accountJson).workspaces).filter((w) => w.connected === true);
-var byUsd = (a, b) => b.usd - a.usd || (a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0);
-function sharesOfWhole(rows) {
-  if (!rows.every((row) => Number.isFinite(row.usd * 100))) {
-    return rows.map(() => 0);
-  }
-  const cents = rows.map((row) => BigInt(Math.round(row.usd * 100)));
-  const total = cents.reduce((sum, value) => sum + value, BigInt(0));
-  if (rows.length === 0 || cents.some((value) => value <= BigInt(0))) {
-    const sum = rows.reduce((acc, row) => acc + row.usd, 0);
-    return rows.map((row) => sum === 0 ? 0 : round(row.usd / sum * 100, 2));
-  }
-  const whole = BigInt(1e4);
-  const parts = cents.map((value, index) => ({
-    index,
-    floor: value * whole / total,
-    remainder: value * whole % total,
-    cents: value,
-    pool: rows[index]?.pool ?? ""
-  }));
-  let left = Number(whole - parts.reduce((sum, part) => sum + part.floor, BigInt(0)));
-  const order = [...parts].sort(
-    (a, b) => a.remainder !== b.remainder ? a.remainder > b.remainder ? -1 : 1 : a.cents !== b.cents ? a.cents > b.cents ? -1 : 1 : a.pool < b.pool ? -1 : a.pool > b.pool ? 1 : 0
-  );
-  const hundredths = parts.map((part) => Number(part.floor));
-  for (const part of order) {
-    if (left <= 0) {
-      break;
-    }
-    hundredths[part.index] = (hundredths[part.index] ?? 0) + 1;
-    left -= 1;
-  }
-  return hundredths.map((value) => round(value / 100, 2));
-}
-function strategyOf(accountJson, id) {
-  const strategy = connectedWorkspaces(accountJson).flatMap((workspace) => asObjects(workspace.strategies)).find((s) => s.strategyId === id);
-  if (!strategy) {
+  const missing = Object.keys(maxPerAssetPct).filter((coin) => !includesNoCase(bravaCoins, coin));
+  if (missing.length === 0) {
     return void 0;
   }
-  const read = strategyHoldings(strategy);
-  const rounded = [...read.usdByPool].map(([pool, usd2]) => ({ pool, usd: round(usd2, 2) })).filter((holding) => holding.usd !== 0);
-  const valueUsd = round(
-    rounded.reduce((sum, holding) => sum + holding.usd, 0),
-    2
-  );
-  const pcts = sharesOfWhole(rounded);
-  const holdings = rounded.map((holding, i) => ({ ...holding, pct: pcts[i] ?? 0 })).sort(byUsd);
-  const hidden = strategy.hiddenHoldingCount;
-  const name = isText(strategy.name) ? strategy.name : id;
-  const listedRows = Array.isArray(strategy.holdings) ? strategy.holdings.length : 0;
-  const valueNotes = strategyValueNotes(strategy, name, valueUsd, listedRows);
+  const names = missing.map((coin) => `"${coin}"`).join(", ");
   return {
-    block: {
-      id,
-      name,
-      valueUsd,
-      holdings,
-      partial: isNumber(hidden) && hidden > 0 || read.leftOut > 0 || valueNotes.length > 0
-    },
-    notes: [...strategy.status === "live" ? [] : read.notes, ...valueNotes]
-  };
-}
-function strategyValueNotes(strategy, name, listedUsd, listedRows) {
-  const notes = [];
-  const reported = usdAmount(strategy.valueUsd);
-  if (reported === void 0) {
-    notes.push({
-      pool: "unknown",
-      code: "STRATEGY_VALUE_MISSING",
-      message: `account: ${name} has no valueUsd in the answer, so its listed holdings cannot be checked against its value.`
-    });
-  } else if (listedRows === 0 && reported > 0) {
-    notes.push({
-      pool: "unknown",
-      code: "STRATEGY_VALUE_MISMATCH",
-      message: `account: ${name} lists no holding while its value is ${String(reported)} USD.`
-    });
-  } else if (Math.abs(listedUsd - reported) > strategyValueTolerance(reported) + 1e-9) {
-    notes.push({
-      pool: "unknown",
-      code: "STRATEGY_VALUE_MISMATCH",
-      message: `account: ${name}'s listed holdings add up to ${String(listedUsd)} USD, not its value of ${String(reported)} USD.`
-    });
-  }
-  const poolCount = strategy.poolCount;
-  const countsHeld = strategy.allocationSource === null || strategy.allocationSource === void 0 || strategy.allocationSource === "composition_actual";
-  if (countsHeld && isNumber(poolCount) && listedRows < poolCount) {
-    notes.push({
-      pool: "unknown",
-      code: "STRATEGY_POOLS_MISSING",
-      message: `account: ${name} lists ${String(listedRows)} holdings for its ${String(poolCount)} pools.`
-    });
-  }
-  return notes;
-}
-function readAccount(accountJson) {
-  const account = {
-    usdByPool: /* @__PURE__ */ new Map(),
-    holdingsUsd: 0,
-    idleUsd: 0,
-    allIdle: true,
-    connectedCount: 0,
-    totalsUsd: [],
-    allTotals: true,
-    notes: [],
-    strategyNames: [],
-    waiting: void 0
-  };
-  const connected = connectedWorkspaces(accountJson);
-  account.connectedCount = connected.length;
-  for (const workspace of connected) {
-    const idle = usdAmount(workspace.idleUsd);
-    if (idle !== void 0) {
-      account.idleUsd += idle;
-    } else {
-      account.allIdle = false;
-    }
-    const total = usdAmount(workspace.totalValueUsd);
-    if (total !== void 0) {
-      account.totalsUsd.push(total);
-    } else {
-      account.allTotals = false;
-    }
-    if (Array.isArray(workspace.changes)) {
-      const rows = asObjects(workspace.changes);
-      account.waiting = (account.waiting ?? 0) + rows.length;
-    }
-    for (const strategy of asObjects(workspace.strategies)) {
-      if (strategy.status === "live") {
-        readStrategy(strategy, account);
-      }
-    }
-  }
-  return account;
-}
-function buildHoldings(account) {
-  const rounded = [...account.usdByPool].map(([pool, sum]) => ({ pool, usd: round(sum, 2) })).filter((holding) => holding.usd !== 0);
-  const holdingsUsd = rounded.reduce((sum, holding) => sum + holding.usd, 0);
-  const partial = !(account.allTotals && account.totalsUsd.length > 0);
-  const totalUsd = partial ? round(holdingsUsd + account.idleUsd, 2) : round(
-    account.totalsUsd.reduce((sum, value) => sum + value, 0),
-    2
-  );
-  const holdings = rounded.map((holding) => ({
-    ...holding,
-    pct: totalUsd === 0 ? 0 : round(holding.usd / totalUsd * 100, 2)
-  })).sort(byUsd);
-  return { totalUsd, holdings, partial };
-}
-var REBALANCE_TYPES = ["rebalance", "change"];
-var FINISHED_OUTCOMES = ["done", "partly_done"];
-function finishedRebalanceTime(row) {
-  if (!isObject3(row)) {
-    return void 0;
-  }
-  const outcome = row.outcome;
-  const finished = REBALANCE_TYPES.includes(row.type) && (outcome === void 0 || outcome === null || FINISHED_OUTCOMES.includes(outcome));
-  if (!finished) {
-    return void 0;
-  }
-  const time = [row.finalAt, row.recordedAt, row.landedAt].find((t) => isoInstant(t) !== void 0);
-  return typeof time === "string" ? time : void 0;
-}
-function transactionsFailed(activityJson) {
-  const unavailable = activityJson.unavailable;
-  return Array.isArray(unavailable) && asObjects(unavailable).some(
-    (entry) => typeof entry.path === "string" && (entry.path === "transactions" || entry.path.startsWith("transactions[") || entry.path === "data.transactions" || entry.path.startsWith("data.transactions["))
-  );
-}
-var later = (a, b) => a === null || b !== null && (instant(b) ?? 0) > (instant(a) ?? 0) ? b : a;
-function latestOnPage(activityJson) {
-  let latest = null;
-  for (const row of asObjects(dataOf(activityJson).transactions)) {
-    latest = later(latest, finishedRebalanceTime(row) ?? null);
-  }
-  return latest;
-}
-function lastRebalance(pages) {
-  let latest = null;
-  for (const [i, page] of pages.entries()) {
-    if (!Array.isArray(dataOf(page).transactions) || transactionsFailed(page)) {
-      return { at: latest ?? void 0 };
-    }
-    latest = later(latest, latestOnPage(page));
-    const cursor = dataOf(page).nextCursor;
-    if (typeof cursor !== "string" || cursor === "") {
-      return { at: latest };
-    }
-    if (i === pages.length - 1 && latest === null) {
-      return { at: void 0, more: { cursor, pagesRead: i + 1 } };
-    }
-  }
-  return { at: latest ?? void 0 };
-}
-function activityNote(more) {
-  if (more.pagesRead >= MAX_ACTIVITY_PAGES) {
-    return {
-      pool: "activity",
-      code: "ACTIVITY_PAGE_LIMIT",
-      message: `activity: no finished rebalance on the ${String(more.pagesRead)} pages read, the most snapshot reads; the last rebalance is unknown.`
-    };
-  }
-  const next = activityFileName(more.pagesRead + 1);
-  return {
-    pool: "activity",
-    code: "ACTIVITY_MORE_PAGES",
-    message: `activity: no finished rebalance on the ${String(more.pagesRead)} page(s) read and Brava has older rows (cursor ${more.cursor}); call brava_activity with the same arguments plus "cursor": "${more.cursor}", save the answer as ${next} and run snapshot again.`
-  };
-}
-var REQUIRED_POOL_KEYS = ["poolSlug", "name", "chain", "asset", "project"];
-var present = (value) => value !== void 0 && value !== null;
-var nested = (row, key) => isObject3(row[key]) ? row[key] : {};
-function invalidValue(row) {
-  const windows = nested(row, "apyWindows");
-  const checks = [
-    ["apy", nested(row, "apy").value],
-    ["tvl", nested(row, "tvl").value],
-    ["apyWindows.30d", nested(windows, "30d").value]
-  ];
-  return checks.find(([, value]) => present(value) && !isNumber(value))?.[0];
-}
-function apy30d(row) {
-  const window30 = nested(nested(row, "apyWindows"), "30d").value;
-  if (isNumber(window30)) {
-    return round(window30, 4);
-  }
-  const apy = nested(row, "apy");
-  if (apy.window === "30d" && isNumber(apy.value)) {
-    return round(apy.value, 4);
-  }
-  return meanOfLastPoints(row, 30);
-}
-function meanOfLastPoints(row, days) {
-  const points = asObjects(nested(nested(row, "history"), "apyDailyPct").points).filter((point) => isNumber(point.v) && instant(point.t) !== void 0).sort((a, b) => (instant(a.t) ?? 0) - (instant(b.t) ?? 0)).slice(-days);
-  if (points.length < days) {
-    return void 0;
-  }
-  return round(points.reduce((sum, point) => sum + point.v, 0) / days, 4);
-}
-var invalid7d = (row) => {
-  const window7 = nested(nested(row, "apyWindows"), "7d").value;
-  return present(window7) && !isNumber(window7);
-};
-var SOFT_VALUES = [
-  {
-    field: "availableLiquidityUsd",
-    value: (row) => nested(row, "availableLiquidityUsd").value,
-    what: "its withdrawable money is left out"
-  },
-  {
-    field: "apyWindows.24h",
-    value: (row) => nested(nested(row, "apyWindows"), "24h").value,
-    what: "its 24-hour yield is left out"
-  }
-];
-function apy7d(row) {
-  const window7 = nested(nested(row, "apyWindows"), "7d").value;
-  if (isNumber(window7)) {
-    return round(window7, 4);
-  }
-  if (invalid7d(row)) {
-    return void 0;
-  }
-  const apy = nested(row, "apy");
-  if (apy.window === "7d" && isNumber(apy.value)) {
-    return round(apy.value, 4);
-  }
-  return meanOfLastPoints(row, 7);
-}
-function poolStatus(row) {
-  if (row.shutdown === true || row.stage === "winding_down" || row.stage === "archived") {
-    return "closed";
-  }
-  if (row.withdrawalState === "paused" || row.depositsEnabled === false) {
-    return "paused";
-  }
-  if (row.stage === "live" && row.withdrawalState === "open") {
-    return "active";
-  }
-  return void 0;
-}
-var CURATED_FAMILIES = /* @__PURE__ */ new Set(["morpho", "euler", "maple", "lagoon"]);
-var curatedProtocol = (project) => typeof project === "string" && CURATED_FAMILIES.has(protocolFamily(project));
-function buildPool(row) {
-  const apyPct = apy30d(row);
-  const apy7dPct = apy7d(row);
-  const apy24hPct = apy24hOf(row);
-  const tvl = nested(row, "tvl").value;
-  const withdrawable = nested(row, "availableLiquidityUsd").value;
-  const status = poolStatus(row);
-  return {
-    pool: row.poolSlug,
-    name: row.name,
-    chain: row.chain,
-    asset: row.asset,
-    protocol: row.project,
-    ...apyPct !== void 0 ? { apyPct } : {},
-    ...apy7dPct !== void 0 ? { apy7dPct } : {},
-    ...isNumber(tvl) ? { tvlUsd: round(tvl, 2) } : {},
-    ...isNumber(withdrawable) ? { withdrawableUsd: round(withdrawable, 2) } : {},
-    ...apy24hPct !== void 0 ? { apy24hPct } : {},
-    // A null curator Brava has not read yet (`governance_not_indexed`) is unknown, not "none" (BRV-3137).
-    ...typeof row.curator === "string" ? { curator: row.curator.toLowerCase() } : row.curator === null && !(row.curatorReason === "governance_not_indexed" && curatedProtocol(row.project)) ? { curator: null } : {},
-    // BRV-3137: the curator's name only when Brava gives one, so a null name changes no golden.
-    ...isText(row.curatorName) && row.curatorName.trim() !== "" ? { curatorName: row.curatorName.trim() } : {},
-    ...status !== void 0 ? { status } : {}
-  };
-}
-function rowProblem(row, kept) {
-  const missing = REQUIRED_POOL_KEYS.find((key) => !isText(row[key]));
-  if (missing === "poolSlug") {
-    return {
-      pool: "unknown",
-      code: "POOL_FIELD_MISSING",
-      message: "markets: a pool row has no poolSlug; the pool is left out."
-    };
-  }
-  const pool = row.poolSlug;
-  if (missing !== void 0) {
-    return {
-      pool,
-      code: "POOL_FIELD_MISSING",
-      message: `markets: ${pool} has no ${missing}; the pool is left out.`
-    };
-  }
-  const invalid3 = invalidValue(row);
-  if (invalid3 !== void 0) {
-    return {
-      pool,
-      code: "POOL_VALUE_INVALID",
-      message: `markets: ${pool} has a ${invalid3} that is not a number; the pool is left out.`
-    };
-  }
-  if (kept.has(pool)) {
-    return {
-      pool,
-      code: "POOL_DUPLICATE",
-      message: `markets: ${pool} appears twice; the second row is left out.`
-    };
-  }
-  return void 0;
-}
-function keptMarketRow(marketsJson, slug) {
-  const rows = isObject3(marketsJson) && isObject3(marketsJson.data) ? marketsJson.data.pools : void 0;
-  return asObjects(rows).find(
-    (row) => row.poolSlug === slug && rowProblem(row, /* @__PURE__ */ new Set()) === void 0
-  );
-}
-function readMarkets2(marketsJson) {
-  const pools = [];
-  const notes = [];
-  const kept = /* @__PURE__ */ new Set();
-  for (const row of asObjects(dataOf(marketsJson).pools)) {
-    const problem = rowProblem(row, kept);
-    if (problem) {
-      notes.push(problem);
-      continue;
-    }
-    const pool = buildPool(row);
-    kept.add(pool.pool);
-    pools.push(pool);
-    if (invalid7d(row)) {
-      notes.push({
-        pool: pool.pool,
-        code: "POOL_VALUE_INVALID",
-        message: `markets: ${pool.pool} has an apyWindows.7d that is not a number; its 7-day yield is left out.`
-      });
-    }
-    for (const soft of SOFT_VALUES) {
-      const value = soft.value(row);
-      if (present(value) && !isNumber(value)) {
-        notes.push({
-          pool: pool.pool,
-          code: "POOL_VALUE_INVALID",
-          message: `markets: ${pool.pool} has an ${soft.field} that is not a number; ${soft.what}.`
-        });
-      }
-    }
-    if (pool.apyPct === void 0) {
-      notes.push({
-        pool: pool.pool,
-        code: "APY_30D_UNKNOWN",
-        message: `markets: ${pool.pool} has no 30-day yield; its yield is unknown.`
-      });
-    }
-  }
-  return { pools, notes };
-}
-function buildSnapshot(input) {
-  const strategy = input.strategy === void 0 ? void 0 : strategyOf(input.account, input.strategy);
-  if (input.strategy !== void 0 && strategy === void 0) {
-    return { unknownStrategy: true };
-  }
-  const account = readAccount(input.account);
-  const { totalUsd, holdings, partial } = buildHoldings(account);
-  const markets = readMarkets2(input.markets);
-  const keptPools = new Set(markets.pools.map((pool) => pool.pool));
-  const heldNotes = holdings.filter((holding) => !keptPools.has(holding.pool)).map((holding) => ({
-    pool: holding.pool,
-    code: "HELD_POOL_NOT_IN_MARKETS",
-    message: `markets: ${holding.pool} is held but has no market data.`
-  }));
-  const rebalance = lastRebalance(input.activity);
-  return {
-    schema: "snapshot.output.v1",
-    ok: true,
-    asOf: oldestAsOf([input.account, input.markets, ...input.activity]),
-    portfolio: {
-      totalUsd,
-      ...account.allIdle && account.connectedCount > 0 ? { idleUsd: round(account.idleUsd, 2) } : {},
-      holdings,
-      strategyNames: account.strategyNames,
-      ...account.waiting !== void 0 ? { waitingForSignature: account.waiting } : {},
-      ...rebalance.at !== void 0 ? { lastRebalanceAt: rebalance.at } : {},
-      ...strategy ? { strategy: strategy.block } : {}
-    },
-    pools: markets.pools,
-    notes: [
-      ...account.notes,
-      ...strategy?.notes ?? [],
-      ...partial ? [
-        {
-          pool: "unknown",
-          code: "TOTAL_PARTIAL",
-          message: "account: Brava did not return the total balance; the total is the listed holdings plus idle money and may be too low."
-        }
-      ] : [],
-      ...markets.notes,
-      ...heldNotes,
-      ...rebalance.more ? [activityNote(rebalance.more)] : []
-    ]
+    field: "maxPerAssetPct",
+    code: "NOT_A_BRAVA_COIN",
+    message: `${names} ${missing.length === 1 ? "is not a coin" : "are not coins"} Brava has, so no pool would match. Brava's coins: ${bravaCoins.join(", ")}. Pick each coin from that list, written exactly as Brava gives it.`
   };
 }
 
 // src/core/feasibility.ts
 function poolsOf(fields, marketsJson, nowMs) {
-  const pools = readMarkets2(marketsJson).pools;
+  const pools = readMarkets(marketsJson).pools;
   if (!riskRulesAreSet(fields.riskRules)) {
     return pools;
   }
@@ -9718,6 +10016,7 @@ function highestDown(from, to, works) {
   }
   return lo;
 }
+var lowerKeys = (map, pct) => Object.fromEntries(Object.entries(map).map(([key, own]) => [key, Math.min(own, pct)]));
 var everyKey = (map, pct) => Object.fromEntries(Object.keys(map).map((key) => [key, pct]));
 function blockingLimits(fields, pools) {
   const places = (changed) => evaluate({ ...fields, ...changed }, pools).placed;
@@ -9743,6 +10042,21 @@ function blockingLimits(fields, pools) {
     );
     add("minApyPct", minApyPct, found === void 0 ? void 0 : found / 100);
   }
+  const { minPoolAgeDays } = fields;
+  if (typeof minPoolAgeDays === "number" && minPoolAgeDays > 0) {
+    const found = highestDown(minPoolAgeDays, 0, (days) => places({ minPoolAgeDays: days }));
+    add("minPoolAgeDays", minPoolAgeDays, found);
+  }
+  const floors = fields.minApyPctByChain;
+  if (floors && Object.keys(floors).length > 0) {
+    const value = Math.max(...Object.values(floors));
+    const found = highestDown(
+      Math.ceil(value * 100 - 1e-9),
+      1,
+      (h) => places({ minApyPctByChain: lowerKeys(floors, h / 100) })
+    );
+    add("minApyPctByChain", value, found === void 0 ? void 0 : found / 100);
+  }
   for (const field of ["maxPerPoolPct", "maxPerProtocolPct"]) {
     const value = fields[field];
     if (typeof value !== "number") {
@@ -9758,6 +10072,23 @@ function blockingLimits(fields, pools) {
       const found = lowestUp(0, FULL, (h) => places({ [field]: everyKey(map, h / 100) }));
       add(field, value, found === void 0 ? void 0 : found / 100);
     }
+  }
+  const curatorCap = fields.maxPerCuratorPct;
+  if (typeof curatorCap === "number") {
+    const found = lowestUp(
+      capHundredths(curatorCap),
+      FULL,
+      (h) => places({ maxPerCuratorPct: h / 100 })
+    );
+    add("maxPerCuratorPct", curatorCap, found === void 0 ? void 0 : found / 100);
+  } else if (curatorCap && Object.keys(curatorCap).length > 0) {
+    const value = Math.max(...Object.values(curatorCap));
+    const found = lowestUp(
+      0,
+      FULL,
+      (h) => places({ maxPerCuratorPct: everyKey(curatorCap, h / 100) })
+    );
+    add("maxPerCuratorPct", value, found === void 0 ? void 0 : found / 100);
   }
   if (riskRulesAreSet(fields.riskRules)) {
     const { maxHighPct, minLowPct } = fields;
@@ -9941,11 +10272,17 @@ function runMandateCheck(request, deps) {
       problems.push(coinProblem);
     }
   }
+  if (coins !== void 0 && isPlainObject(fields) && !problems.some((problem) => problem.field === "maxPerAssetPct")) {
+    const capProblem = coinCapProblem(fields.allowedAssets, fields.maxPerAssetPct, coins.value);
+    if (capProblem !== void 0) {
+      problems.push(capProblem);
+    }
+  }
   const makesPolicy = isPlainObject(fields) && fieldProblems(fields).length === 0;
   if (markets !== void 0 && makesPolicy) {
     const { universe } = toPolicy(fields);
-    const inPlay = readMarkets2(markets.json).pools.filter(
-      (pool) => includesNoCase(universe.assets ?? [], pool.asset) && includesNoCase(universe.chains ?? [], pool.chain) && !protocolBanned(universe.bannedProtocols ?? [], pool.protocol)
+    const inPlay = readMarkets(markets.json).pools.filter(
+      (pool) => assetAllowed(universe.assets ?? [], pool.asset) && includesNoCase(universe.chains ?? [], pool.chain) && !protocolBanned(universe.bannedProtocols ?? [], pool.protocol)
     );
     const doubted = doubtedVaults(universe.curatorBanWords ?? [], inPlay, universe.bannedCurators);
     if (doubted.length > 0) {
@@ -10021,8 +10358,16 @@ function verdictOf(field, state) {
     if (dependency === void 0) {
       return { kind: "waiting" };
     }
-    if (dependency.length < 2) {
+    const anyCoin = dependency.length === 1 && dependency[0] === ANY_ASSET;
+    if (dependency.length < 2 && !anyCoin) {
       return { kind: "notApplicable" };
+    }
+    allowed = dependency.filter((item) => typeof item === "string");
+  }
+  if (field.type === "floorMap" && state.fields[field.id]?.state === "answered") {
+    const dependency = answeredDependency(field, state);
+    if (dependency === void 0) {
+      return { kind: "waiting" };
     }
     allowed = dependency.filter((item) => typeof item === "string");
   }
@@ -10037,6 +10382,9 @@ function verdictOf(field, state) {
     return answeredVerdict(field, given, allowed);
   }
   if (field.asked === false) {
+    return { kind: "done" };
+  }
+  if (field.onRequest === true) {
     return { kind: "done" };
   }
   if (given.state === "vague") {
@@ -10089,7 +10437,8 @@ function fieldsFromInterview(state) {
     const given = state.fields[field.id];
     const notApplicable = verdictOf(field, state).kind === "notApplicable";
     const value = !notApplicable && given?.state === "answered" ? given.value : void 0;
-    fields[field.id] = value === void 0 || value === null ? emptyValue(field) : value;
+    const emptyFloors = field.type === "floorMap" && typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
+    fields[field.id] = value === void 0 || value === null || emptyFloors ? emptyValue(field) : value;
   }
   return fields;
 }
@@ -10426,9 +10775,23 @@ function usd(value) {
 }
 function capMapText(field, caps, fields) {
   const dependency = field.dependsOn === null ? void 0 : catalogField(field.dependsOn);
-  const order = field.dependsOn === null ? [] : fields[field.dependsOn];
-  const parts = order.filter((key) => Object.hasOwn(caps, key)).map((key) => `${optionLabel(dependency, key)} ${String(caps[key])}%`);
+  const listed = field.dependsOn === null ? [] : fields[field.dependsOn];
+  const order = listed.length === 1 && listed[0] === ANY_ASSET ? Object.keys(caps) : listed;
+  const capOf2 = (key) => {
+    const found = Object.keys(caps).find((name) => foldCase(name) === foldCase(key));
+    return found === void 0 ? void 0 : caps[found];
+  };
+  const parts = order.flatMap((key) => {
+    const cap = capOf2(key);
+    return cap === void 0 ? [] : [`${optionLabel(dependency, key)} ${String(cap)}%`];
+  });
   return parts.length === 0 ? "no limit" : parts.join(", ");
+}
+function curatorCapText(value) {
+  if (typeof value === "number") {
+    return `${String(value)}% for every curator (counted per curator address)`;
+  }
+  return `${Object.entries(value).map(([address, pct]) => `${address} ${String(pct)}%`).join(", ")} (counted per curator address)`;
 }
 var listOrNone = (items, sep) => items.length === 0 ? "none" : items.join(sep);
 function valueText(field, value, fields) {
@@ -10437,7 +10800,10 @@ function valueText(field, value, fields) {
     return field.id === "breachTolerancePp" ? `${String(HEADROOM_PP)} percentage points (the default)` : "no limit";
   }
   switch (field.type) {
-    case "assetList":
+    case "assetList": {
+      const coins = value;
+      return coins.length === 1 && coins[0] === ANY_ASSET ? "any coin Brava lists, new ones included" : listOrNone(coins, ", ");
+    }
     case "textList":
     case "noteList":
       return listOrNone(value, ", ");
@@ -10457,8 +10823,12 @@ function valueText(field, value, fields) {
       return usd(value);
     case "pct":
       return `${String(value)}%`;
+    // BRV-3161: a lowest yield per network (floorMap) reads like a cap per network.
     case "capMap":
+    case "floorMap":
       return capMapText(field, value, fields);
+    case "curatorCap":
+      return curatorCapText(value);
     case "pp":
       return `${String(value)} percentage points`;
     case "window":
@@ -10534,6 +10904,40 @@ function notesLines(field, notes) {
   }
   return [`${labelOf(field)}:`, ...notes.map((note) => `- ${note}`)];
 }
+function isUnset(value) {
+  if (value === void 0 || value === null) {
+    return true;
+  }
+  return typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0;
+}
+var ON_REQUEST_ORDER = [
+  "maxPerCuratorPct",
+  "minApyPctByChain",
+  "minPoolAgeDays"
+];
+function onRequestUnset(field, value) {
+  return field.onRequest === true && isUnset(value);
+}
+function onRequestLines(fields) {
+  const unset = CATALOG_FIELDS.filter((field) => onRequestUnset(field, fields[field.id])).sort(
+    (a, b) => ON_REQUEST_ORDER.indexOf(a.id) - ON_REQUEST_ORDER.indexOf(b.id)
+  );
+  if (unset.length === 0) {
+    return [];
+  }
+  return [
+    `Rules set only on request (checked when set; not asked in the interview): ${unset.map((field) => field.label).join(", ")}.`
+  ];
+}
+function pushField(lines, field, value, fields) {
+  if (field.type === "noteList") {
+    lines.push(...notesLines(field, value ?? []));
+  } else if (field.type === "riskRules") {
+    lines.push(...riskRulesLines(field, value));
+  } else {
+    lines.push(`${labelOf(field)}: ${valueText(field, value ?? emptyValue(field), fields)}.`);
+  }
+}
 function renderMandate(doc) {
   const confirmed = doc.confirmedBy === null ? "Not confirmed yet." : `Confirmed by ${doc.confirmedBy} on ${doc.confirmedAt ?? ""}.`;
   const lines = [
@@ -10543,14 +10947,14 @@ function renderMandate(doc) {
     `Hash: ${doc.hash}`,
     ""
   ];
+  const lastOnRequest = CATALOG_FIELDS.filter((field) => field.onRequest === true).at(-1)?.id;
   for (const field of CATALOG_FIELDS) {
     const value = doc.fields[field.id];
-    if (field.type === "noteList") {
-      lines.push(...notesLines(field, value ?? []));
-    } else if (field.type === "riskRules") {
-      lines.push(...riskRulesLines(field, value));
-    } else {
-      lines.push(`${labelOf(field)}: ${valueText(field, value ?? emptyValue(field), doc.fields)}.`);
+    if (!onRequestUnset(field, value)) {
+      pushField(lines, field, value, doc.fields);
+    }
+    if (field.id === lastOnRequest) {
+      lines.push(...onRequestLines(doc.fields));
     }
   }
   return lines.join("\n");
@@ -10762,7 +11166,8 @@ function fieldsFromSet(base, changes) {
   const fields = {};
   for (const field of CATALOG_FIELDS) {
     const value = Object.hasOwn(changes, field.id) ? changes[field.id] : base[field.id];
-    if (value !== void 0 && value !== null) {
+    const emptyFloors = field.type === "floorMap" && typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
+    if (value !== void 0 && value !== null && !emptyFloors) {
       fields[field.id] = value;
     } else if (!field.required) {
       fields[field.id] = emptyValue(field);
@@ -11480,7 +11885,7 @@ function cut(value, keys) {
   return Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key)));
 }
 var cutEach = (value, keys) => Array.isArray(value) ? value.map((item) => cut(item, keys)) : value;
-var SNAPSHOT_SHAPE = snapshotOutput.shape;
+var SNAPSHOT_SHAPE = snapshotOutputV2.shape;
 var SNAPSHOT_KEYS = Object.keys(SNAPSHOT_SHAPE);
 var PORTFOLIO_KEYS = Object.keys(SNAPSHOT_SHAPE.portfolio.shape);
 var HOLDING_KEYS = Object.keys(SNAPSHOT_SHAPE.portfolio.shape.holdings.element.shape);
@@ -11518,10 +11923,10 @@ function extraFields(value, known, keep) {
   );
 }
 var textOrNumber = (value) => typeof value === "string" || typeof value === "number" && Number.isFinite(value);
-function snapshotV1(raw) {
+function snapshotV2(raw) {
   return {
     ...cut(raw, SNAPSHOT_KEYS),
-    schema: "snapshot.output.v1",
+    schema: "snapshot.output.v2",
     portfolio: isObject4(raw.portfolio) ? {
       ...cut(raw.portfolio, PORTFOLIO_KEYS),
       holdings: cutEach(raw.portfolio.holdings, HOLDING_KEYS),
@@ -11536,7 +11941,14 @@ function snapshotV1(raw) {
     notes: cutEach(raw.notes, NOTE_KEYS)
   };
 }
-function v1SnapshotReader(reader, snapshotPath) {
+function parseSnapshotFile(raw) {
+  if (raw.schema === "snapshot.output.v1" && !snapshotOutput.safeParse(raw).success) {
+    return void 0;
+  }
+  const parsed = snapshotOutputV2.safeParse(snapshotV2(raw));
+  return parsed.success ? parsed.data : void 0;
+}
+function v2SnapshotReader(reader, snapshotPath) {
   return {
     readText: (file) => {
       const text2 = reader.readText(file);
@@ -11549,7 +11961,13 @@ function v1SnapshotReader(reader, snapshotPath) {
       } catch {
         return text2;
       }
-      return isObject4(json) ? JSON.stringify(snapshotV1(json)) : text2;
+      if (!isObject4(json)) {
+        return text2;
+      }
+      if (json.schema === "snapshot.output.v1" && !snapshotOutput.safeParse(json).success) {
+        return text2;
+      }
+      return JSON.stringify(snapshotV2(json));
     }
   };
 }
@@ -11563,15 +11981,15 @@ function readSnapshot(label, reader, path3) {
   if (!isObject4(raw) || raw.ok !== true || !/^snapshot\.output\.v\d+$/.test(String(raw.schema))) {
     return { ok: false, error: invalid2(label, path3, "--snapshot", "not a snapshot answer", next) };
   }
-  const parsed = snapshotOutput.safeParse(snapshotV1(raw));
-  if (!parsed.success) {
-    return { ok: false, error: invalid2(label, path3, "--snapshot", "not snapshot.output.v1", next) };
+  const parsed = parseSnapshotFile(raw);
+  if (parsed === void 0) {
+    return { ok: false, error: invalid2(label, path3, "--snapshot", "not snapshot.output.v2", next) };
   }
   const pools = Array.isArray(raw.pools) ? raw.pools : [];
   const poolExtras = pools.flatMap(
     (pool) => isObject4(pool) && typeof pool.pool === "string" ? [{ pool: pool.pool, fields: extraFields(pool, POOL_KEYS, textOrNumber) }] : []
   );
-  return { ok: true, value: { snapshot: parsed.data, poolExtras } };
+  return { ok: true, value: { snapshot: parsed, poolExtras } };
 }
 var validSplit = (weights) => readableWeights(weights) && totalIsWhole(weights);
 function readDecision(label, reader, path3) {
@@ -11667,14 +12085,18 @@ function decisionInputsMismatch(label, reader, decisionPath, given, flag = "--de
     `run brava-treasury decide again on this snapshot and this mandate, and pass its answer as ${flag}`
   );
 }
+function windowOf(value) {
+  return value === "24h" || value === "7d" || value === "90d" ? value : "30d";
+}
 function policyVersion(raw) {
   const file = isObject4(raw) ? raw : {};
   return {
     version: typeof file.version === "number" ? file.version : void 0,
     status: typeof file.status === "string" ? file.status : void 0,
     hash: typeof file.hash === "string" ? file.hash : void 0,
-    // BRV-3137: the weekly holdings table shows the yield of the policy's window.
-    yieldWindow: isObject4(file.fields) && file.fields.yieldWindow === "7d" ? "7d" : "30d"
+    // BRV-3137: the weekly holdings table shows the yield of the policy's window (BRV-3161: any of
+    // the four; anything else reads as 30 days, as before).
+    yieldWindow: windowOf(isObject4(file.fields) ? file.fields.yieldWindow : void 0)
   };
 }
 function notCheckedProblem(error) {
@@ -11693,7 +12115,7 @@ function policyFit(label, reader, paths, decision, snapshot) {
   if (snapshot.notes.some((note) => note.code === "TOTAL_PARTIAL")) {
     return { checked: false, problem: "total-partial" };
   }
-  const read = readDecisionFiles(label, paths, v1SnapshotReader(reader, paths.snapshot));
+  const read = readDecisionFiles(label, paths, v2SnapshotReader(reader, paths.snapshot));
   if (!read.ok) {
     return { checked: false, problem: notCheckedProblem(read.error) };
   }
@@ -13215,11 +13637,17 @@ var RULE_WORDS = {
   "universe.curator": "Curator not banned",
   "universe.minPoolTvlUsd": "Pool size",
   "universe.minWithdrawableUsd": "Withdrawable now",
+  // BRV-3161: a pool's yield over the policy's 24-hour or 90-day window must be known.
+  "universe.windowYield": "Yield over the window",
   "universe.minApyPct": "Lowest yield",
+  // BRV-3161: the youngest pool age and the cap per curator.
+  "universe.minPoolAgeDays": "Pool age",
   "cap.pool": "Share in one pool",
   "cap.protocol": "Share in one protocol",
   "cap.chain": "Share on one chain",
   "cap.asset": "Share in one asset",
+  "cap.curator": "Share with one curator",
+  "cap.curatorKnown": "Curator known",
   "risk.grade": "Risk grade",
   "risk.highShare": "Share in High-graded pools",
   "risk.lowShare": "Share in Low-graded pools"
@@ -13233,8 +13661,11 @@ var POOL_RULES = /* @__PURE__ */ new Set([
   "universe.curator",
   "universe.minPoolTvlUsd",
   "universe.minWithdrawableUsd",
+  "universe.windowYield",
   "universe.minApyPct",
+  "universe.minPoolAgeDays",
   "cap.pool",
+  "cap.curatorKnown",
   "risk.grade"
 ]);
 function ruleText(snapshot, rule) {
@@ -13256,6 +13687,9 @@ function ruleValue(rule, value, absent2, decimals = 2) {
   }
   if (typeof value === "string") {
     return value;
+  }
+  if (rule.startsWith("universe.minPoolAgeDays")) {
+    return `${formatNumber(value)} days`;
   }
   if (rule.startsWith("cap.") || rule === "weights.total" || rule === "risk.highShare" || rule === "risk.lowShare" || rule.startsWith("universe.minApyPct")) {
     return `${fixedAtLeastTwo(value, decimals)}%`;
@@ -14027,18 +14461,25 @@ function weekOf(now) {
   return { start, end };
 }
 var SNAPSHOT_SOURCE2 = /^snapshot\./;
+var WINDOW_COLUMNS = {
+  "24h": { field: "apy24hPct", words: "24-hour yield" },
+  "7d": { field: "apy7dPct", words: "7-day yield" },
+  "90d": { field: "apy90dPct", words: "90-day yield" }
+};
 function weeklyFacts(input, week) {
   const { decision, snapshot, policy, fit } = input;
   const facts = [...buildFacts(snapshot).facts];
-  if (policy.yieldWindow === "7d") {
+  const window = WINDOW_COLUMNS[policy.yieldWindow ?? "30d"];
+  if (window !== void 0) {
     for (const holding of snapshot.portfolio.holdings) {
       const row = snapshot.pools.find((pool) => pool.pool === holding.pool);
-      if (row?.apy7dPct !== void 0) {
+      const value = row?.[window.field];
+      if (row !== void 0 && value !== void 0) {
         facts.push(
           fact2(
-            `holding.${holding.pool}.apy7dPct`,
-            `7-day yield of ${row.name ?? holding.pool}`,
-            row.apy7dPct,
+            `holding.${holding.pool}.${window.field}`,
+            `${window.words} of ${row.name ?? holding.pool}`,
+            value,
             "snapshot.pools",
             "%"
           )
@@ -14111,8 +14552,8 @@ var PORTFOLIO_FACTS = [
 ];
 function holdingsSection(input, facts) {
   const { snapshot, poolExtras } = input;
-  const sevenDay = input.policy.yieldWindow === "7d";
-  const yieldFact = sevenDay ? "apy7dPct" : "apyPct";
+  const window = WINDOW_COLUMNS[input.policy.yieldWindow ?? "30d"];
+  const yieldFact = window?.field ?? "apyPct";
   const holdings = snapshot.portfolio.holdings;
   const extrasOf = (pool) => poolExtras.find((p) => p.pool === pool)?.fields ?? [];
   const extraKeys = [
@@ -14148,7 +14589,7 @@ function holdingsSection(input, facts) {
         "Pool",
         "Balance",
         "Share",
-        sevenDay ? "7-day yield" : "30-day yield",
+        window?.words ?? "30-day yield",
         ...extraKeys.map(fieldWords)
       ],
       rows
@@ -14593,7 +15034,7 @@ function readOlderPages(dir, deps) {
   return { ok: true, pages };
 }
 function runSnapshot(request, deps) {
-  const checked = checkInput("snapshot", snapshotInput, request);
+  const checked = checkInput("snapshot", snapshotInputV2, request);
   if (!checked.ok) {
     return checked.error;
   }
@@ -14638,7 +15079,7 @@ function runSnapshot(request, deps) {
   if ("unknownStrategy" in answer) {
     return unknownStrategyError(strategy ?? "");
   }
-  const checkedAnswer = checkOutput("snapshot", snapshotOutput, answer);
+  const checkedAnswer = checkOutput("snapshot", snapshotOutputV2, answer);
   if (!checkedAnswer.ok) {
     return checkedAnswer;
   }
