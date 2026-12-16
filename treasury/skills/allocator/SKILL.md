@@ -46,6 +46,10 @@ For every pool, the Treasury Lead tells the client: 7-day APY, today's APY, with
 collateral and the Brava warning, if any. Give each as Brava returned it. When Brava gave none,
 write "not returned". Never fill a gap yourself.
 
+The Yield Analyst also gives each pool's concentration figures (the share behind its largest
+collateral and the largest borrower's share). They are information for the client: they never
+change the weights, and you never move a weight because of them.
+
 ## Recipe: save a change
 
 1. Read the account with its changes and save the whole answer as

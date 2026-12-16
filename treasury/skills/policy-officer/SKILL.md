@@ -107,6 +107,33 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    examples, never advice. The client picks one, changes it, or answers in their own words. Record
    each profile value the client accepts in the field of the same id, never in `riskRules`.
 
+   The coins answer may also be any coin Brava lists: record `["*"]` as the answer (alone, never
+   next to named coins). Tell the client new coins Brava lists later come in on their own, and
+   suggest per-coin limits (the interview then asks the per-coin limit question), so no single
+   coin takes too much.
+
+   Three rules are never asked by the interview, and `mandate next` never returns them:
+   `maxPerCuratorPct`, `minApyPctByChain` and `minPoolAgeDays`. Set one only when the client
+   brings the topic up in their own words; never ask for them, never suggest a value. If the
+   mention is vague ("not too many eggs with one company", "careful with Ethereum"), clarify
+   before you record it: ask what share, what yield or how many days they mean, and record
+   nothing until they say. Record a rule as the client's `answered` value in `interview.json`
+   (or as `"set"` in a changes file, recipe "A change or a restore"):
+   - `maxPerCuratorPct`: a share for every curator (`50`), or an object of curator address to
+     share. The cap counts per curator address: a company that curates from two addresses has a
+     cap on each one, so say that. Read the address from Brava's pool rows (`curator`) and name
+     the company when Brava gives its name. A pool with no curator (Aave, Spark) is not counted;
+     while this rule is set, a vault whose curator Brava has not read gets no new money.
+   - `minApyPctByChain`: an object of network to lowest yield (`{"ethereum": 6}`); a network
+     without an entry keeps the general lowest yield, if any.
+   - `minPoolAgeDays`: whole days; a pool younger than that, or of unknown age, gets no money.
+
+   The yield window answer is one of four: a day, a week, a month or three months. Say what each
+   means: the yield is averaged over the window. The one-day window moves a lot from day to day,
+   so a held pool under a yield floor waits for the minimum days instead of forcing a move at
+   once. The three-month window has no figure for a pool younger than that: such a pool gets no
+   money, and while one is held the team cannot decide.
+
    Always offer the risk preset when the interview reaches the `riskRules` question. Print it:
 
    ```sh
