@@ -1,4 +1,4 @@
-# Brava Treasury Team: install message v0.4 (treasury-v0.4.0)
+# Brava Treasury Team: install message v0.4 (treasury-v0.4.1)
 
 Paste this whole message into your main Grok Bot.
 
@@ -24,11 +24,11 @@ exists: keep what works, fix only what is missing or broken, and say "already do
 
 A treasury team is never updated in place. An earlier team, from any version, is replaced: its
 files are kept in a backup folder, its bots and routines are deleted, and the team is installed
-fresh at treasury-v0.4.0. This message is both the install and the update.
+fresh at treasury-v0.4.1. This message is both the install and the update.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`
-   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.4.0` and the
-   second prints nothing, the team is already on treasury-v0.4.0: say "team already on treasury-v0.4.0" and go to
+   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.4.1` and the
+   second prints nothing, the team is already on treasury-v0.4.1: say "team already on treasury-v0.4.1" and go to
    step 1. The steps below keep what works.
 2. Otherwise, an earlier team is there when at least one of these exists: the folder
    `/workspace/brava`; a bot named "Brava · Treasury Lead", "Brava · Policy Officer",
@@ -68,19 +68,19 @@ Then go to step 1.
 Run `node --version` on your computer and tell me the result in one line. If Node is missing,
 STOP. Step 2 checks that the version is new enough.
 
-## Step 2: get the team's files (pinned to treasury-v0.4.0)
+## Step 2: get the team's files (pinned to treasury-v0.4.1)
 
 Everything lives in `/workspace/brava`, never in `/tmp`.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`.
-   - It prints `treasury-v0.4.0`: already done.
+   - It prints `treasury-v0.4.1`: already done.
    - It prints anything else: STOP. Tell me what it printed and that step 0 replaces an earlier
      team: paste this whole message again, from the start.
 2. Otherwise:
 
    ```sh
    mkdir -p /workspace/brava
-   git clone --depth 1 --branch treasury-v0.4.0 https://github.com/brava-finance/brava-agents /workspace/brava/agents
+   git clone --depth 1 --branch treasury-v0.4.1 https://github.com/brava-finance/brava-agents /workspace/brava/agents
    ```
 
 3. Check the tool runs on this computer:
@@ -94,7 +94,7 @@ Everything lives in `/workspace/brava`, never in `/tmp`.
 
 4. If `/workspace/brava/team.json` does not exist yet and a folder
    `/workspace/brava-backup-<stamp>` exists (step 0 made it, now or in an earlier paste), bring
-   the earlier team's policy, journal and team.json back from the newest one that holds a
+   the earlier team's policy, journal, team.json and install id back from the newest one that holds a
    team.json or a mandate.json
    (`ls -d /workspace/brava-backup-*/team.json /workspace/brava-backup-*/mandate.json 2>/dev/null | xargs -r -n1 dirname | sort | tail -n 1`
    names it), or, only when none does, from the newest folder
@@ -104,8 +104,9 @@ Everything lives in `/workspace/brava`, never in `/tmp`.
    ```
 
    Tell me the backup folder's name, then one line per entry of `files`: its `name`, its
-   `outcome`, and its `reason` when the outcome is `refused` or `kept`. It never deletes or
-   overwrites a file. A policy brought back is my last confirmed version: the Treasury Lead checks
+   `outcome`, and its `reason` when the outcome is `refused` or `kept`. It never deletes a
+   file, and overwrites none except an install id this install made before migrate.
+   A policy brought back is my last confirmed version: the Treasury Lead checks
    it against Brava's coins and shows it to me at "start". If `ok` is not true, tell me its
    `message` in one line and go on to step 3: nothing, or only part, came back; paste this whole
    message again to finish (team.json is written last, so the next paste runs migrate again).
@@ -137,7 +138,7 @@ Otherwise:
 3. Write `/workspace/brava/team.json`:
 
    ```json
-   {"schema": "team.v1", "tag": "treasury-v0.4.0", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
+   {"schema": "team.v1", "tag": "treasury-v0.4.1", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
    ```
 
 ## Step 5: remember one rule for yourself
@@ -163,7 +164,7 @@ skill.
 1. Check the team as it is now:
 
    ```sh
-   node /workspace/brava/agents/treasury/brava-treasury.mjs team status --team /workspace/brava/team.json
+   node /workspace/brava/agents/treasury/brava-treasury.mjs team status --team /workspace/brava/team.json --role installer
    ```
 
    If `ready` is true and all six bots still exist under their exact names: already done, go to
@@ -182,9 +183,9 @@ skill.
    answered. The echo has the form `Ready: <name>, rules 1-<n> received, check <code>`.
 4. Put each bot's reply, exactly as it came, in `team.json`: one row per role,
    `{"role": "<role>", "name": "<bot name>", "reply": "<its reply>"}`, replacing that role's old
-   row. Run `team status` again.
+   row. Run the `team status` line of point 1 again.
 5. For each bot whose `ready` is still false, send the first message once more, record the new
-   reply and run `team status` again. If any bot is still not ready, STOP and tell me which ones.
+   reply and run the `team status` line of point 1 again. If any bot is still not ready, STOP and tell me which ones.
    Never tell me a bot is ready because it said so: only `team status` decides.
 
 If you cannot create bots at all, STOP and tell me in one line.

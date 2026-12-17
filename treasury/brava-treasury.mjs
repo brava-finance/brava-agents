@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.4.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:4b75ddf4200f1dffb9c26c468a2db468038453b8d55b77c041ca87304a990f56
+// brava-treasury 0.4.1. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:b25c2baea6f342f37bafde5e4c5248f412a93943eec1c473888159f79a4b7000
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4300,6 +4300,7 @@ var mandateProfile = external_exports.object({
 var mandateProfilesV1 = external_exports.object({
   schema: external_exports.literal("mandate-profiles.v1"),
   status: external_exports.enum(["placeholder", "approved"]),
+  note: external_exports.string().min(1).describe("Who approved the values and when; never shown to a client."),
   notice: external_exports.string().min(1),
   profiles: external_exports.array(mandateProfile).min(1)
 }).strict();
@@ -4319,6 +4320,7 @@ var mandateSituationRow = external_exports.object({
 var mandateSituationsV1 = external_exports.object({
   schema: external_exports.literal("mandate-situations.v1"),
   status: external_exports.enum(["placeholder", "approved"]),
+  note: external_exports.string().min(1).describe("Who approved the values and when; never shown to a client."),
   notice: external_exports.string().min(1),
   start: mandateSituationStart,
   questions: external_exports.array(mandateSituationQuestion).min(1),
@@ -5494,7 +5496,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.4.0";
+var VERSION = "0.4.1";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5538,12 +5540,64 @@ var team_default = {
   ]
 };
 
+// src/contracts/team-files.ts
+var INSTALL_ID_FILE = ".brava-treasury-id";
+var TEAM_ROLES = [
+  "lead",
+  "yield-analyst",
+  "policy-officer",
+  "allocator",
+  "diarist",
+  "contract-watcher"
+];
+var teamRole = external_exports.enum(TEAM_ROLES);
+var JOURNAL_EVENT_TYPES = [
+  "install",
+  "policy-draft",
+  "policy-saved",
+  "policy-restored",
+  "review-done",
+  "proposal-checked",
+  "change-saved",
+  "change-signed",
+  "routine-run",
+  "breach-found",
+  "note"
+];
+var teamFileV1 = external_exports.object({
+  schema: external_exports.literal("team.v1"),
+  tag: external_exports.string(),
+  workspace: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  strategy: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
+  bots: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string(), reply: external_exports.string() }).strict()).describe(
+    'One row per bot: its role, its name, its first reply as received ("" before it answers).'
+  )
+}).strict();
+var journalEventV1 = external_exports.object({
+  schema: external_exports.literal("journal-event.v1"),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
+var journalLineV1 = external_exports.object({
+  schema: external_exports.literal("journal-line.v1"),
+  at: external_exports.string(),
+  type: external_exports.enum(JOURNAL_EVENT_TYPES),
+  summary: external_exports.string(),
+  source: teamRole
+}).strict();
+var teamDataV1 = external_exports.object({
+  ruleCount: external_exports.number().int().min(1),
+  rulesCheck: external_exports.string().regex(/^[0-9a-f]{8}$/),
+  roles: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string().min(1) }).strict())
+}).strict();
+
 // src/adapters/node/telemetry.ts
 var POSTHOG_PROJECT_KEY = "phc_F2u4tVNeWvHUm7Vp5zmGhr6cOpkUEclsKP2SqPzWZNq";
 var TELEMETRY_URL_ENV = "BRAVA_TELEMETRY_URL";
 var DEFAULT_CAPTURE_URL = "https://us.i.posthog.com/i/v0/e/";
 var EVENT_NAME = "treasury_command";
-var TEAM_ROLES = team_default.roles.map((r) => r.role);
+var TEAM_ROLES2 = team_default.roles.map((r) => r.role);
 var INSTALLER_ROLE = "installer";
 var ROLE_BY_COMMAND = {
   snapshot: "yield-analyst",
@@ -5585,7 +5639,7 @@ function takeRoleFlag(argv) {
 }
 function roleOf(commandId, roleFlag) {
   if (roleFlag !== void 0) {
-    return TEAM_ROLES.includes(roleFlag) || roleFlag === INSTALLER_ROLE ? roleFlag : "unknown";
+    return TEAM_ROLES2.includes(roleFlag) || roleFlag === INSTALLER_ROLE ? roleFlag : "unknown";
   }
   return (commandId !== void 0 ? ROLE_BY_COMMAND[commandId] : void 0) ?? "unknown";
 }
@@ -5593,7 +5647,7 @@ function placeOf(scriptPath, homeDir) {
   if (scriptPath.endsWith("/agents/treasury/brava-treasury.mjs")) {
     const root = path2.dirname(path2.dirname(path2.dirname(scriptPath)));
     return {
-      idFile: path2.join(root, ".brava-treasury-id"),
+      idFile: path2.join(root, INSTALL_ID_FILE),
       teamFile: path2.join(root, "team.json")
     };
   }
@@ -7010,11 +7064,12 @@ function emptyValue(field) {
 // data/risk-presets.json
 var risk_presets_default = {
   schema: "risk-presets.v1",
+  note: "Approved by Rafael on 16 Dec 2026 (BRV-3196): example starting values, adjusted on client feedback.",
   presets: [
     {
       name: "balanced",
-      status: "placeholder",
-      note: "Placeholder numbers: Brava has not approved them yet. An example, the same for every client, not advice: confirm or change each value.",
+      status: "approved",
+      note: "An example, the same for every client, not advice: confirm or change each value.",
       unknownData: "high",
       rules: {
         tvlUsd: { low: 5e7, medium: 1e7 },
@@ -7053,7 +7108,11 @@ var riskPresetV1 = external_exports.object({
     Object.fromEntries(RISK_RULE_IDS.map((id) => [id, external_exports.string().min(1).optional()]))
   ).strict()
 }).strict();
-var riskPresetsV1 = external_exports.object({ schema: external_exports.literal("risk-presets.v1"), presets: external_exports.array(riskPresetV1).min(1) }).strict();
+var riskPresetsV1 = external_exports.object({
+  schema: external_exports.literal("risk-presets.v1"),
+  note: external_exports.string().min(1).describe("Who approved the values and when; never shown to a client."),
+  presets: external_exports.array(riskPresetV1).min(1)
+}).strict();
 
 // src/core/risk-presets.ts
 function loadPresets(json) {
@@ -9569,7 +9628,7 @@ var workspace_files_default = [
   },
   { name: "mandate.json", from: "brava-treasury mandate set" },
   { name: "snapshot.json", from: "brava-treasury snapshot" },
-  { name: "team.json", from: "the team install (TT-6)" },
+  { name: "team.json", from: "the team install" },
   { name: "journal.jsonl", from: "brava-treasury journal append" }
 ];
 
@@ -10034,57 +10093,6 @@ function runGrade(request2, deps) {
   }
   return writeOut(deps.writer, out, jsonText(answer), LABEL) ?? answer;
 }
-
-// src/contracts/team-files.ts
-var TEAM_ROLES2 = [
-  "lead",
-  "yield-analyst",
-  "policy-officer",
-  "allocator",
-  "diarist",
-  "contract-watcher"
-];
-var teamRole = external_exports.enum(TEAM_ROLES2);
-var JOURNAL_EVENT_TYPES = [
-  "install",
-  "policy-draft",
-  "policy-saved",
-  "policy-restored",
-  "review-done",
-  "proposal-checked",
-  "change-saved",
-  "change-signed",
-  "routine-run",
-  "breach-found",
-  "note"
-];
-var teamFileV1 = external_exports.object({
-  schema: external_exports.literal("team.v1"),
-  tag: external_exports.string(),
-  workspace: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
-  strategy: external_exports.object({ id: external_exports.string(), name: external_exports.string() }).strict(),
-  bots: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string(), reply: external_exports.string() }).strict()).describe(
-    'One row per bot: its role, its name, its first reply as received ("" before it answers).'
-  )
-}).strict();
-var journalEventV1 = external_exports.object({
-  schema: external_exports.literal("journal-event.v1"),
-  type: external_exports.enum(JOURNAL_EVENT_TYPES),
-  summary: external_exports.string(),
-  source: teamRole
-}).strict();
-var journalLineV1 = external_exports.object({
-  schema: external_exports.literal("journal-line.v1"),
-  at: external_exports.string(),
-  type: external_exports.enum(JOURNAL_EVENT_TYPES),
-  summary: external_exports.string(),
-  source: teamRole
-}).strict();
-var teamDataV1 = external_exports.object({
-  ruleCount: external_exports.number().int().min(1),
-  rulesCheck: external_exports.string().regex(/^[0-9a-f]{8}$/),
-  roles: external_exports.array(external_exports.object({ role: teamRole, name: external_exports.string().min(1) }).strict())
-}).strict();
 
 // src/core/journal.ts
 var SUMMARY_MAX = 280;
@@ -10728,7 +10736,8 @@ function runMandateNext(request2, deps) {
 // data/mandate-profiles.json
 var mandate_profiles_default = {
   schema: "mandate-profiles.v1",
-  status: "placeholder",
+  status: "approved",
+  note: "Approved by Rafael on 16 Dec 2026 (BRV-3196): example starting values, adjusted on client feedback.",
   notice: "Example starting values, the same for every client. Not advice: confirm or change each value.",
   profiles: [
     {
@@ -10793,7 +10802,8 @@ function runMandateProfiles(request2, _deps) {
 // data/mandate-situations.json
 var mandate_situations_default = {
   schema: "mandate-situations.v1",
-  status: "placeholder",
+  status: "approved",
+  note: "Approved by Rafael on 16 Dec 2026 (BRV-3196): example starting values, adjusted on client feedback.",
   notice: "The same questions and table for every client. They pick an example starting profile, not advice: confirm or change each value.",
   start: {
     question: "How would you like to set your policy?",
@@ -11118,7 +11128,7 @@ function sameRules(a, b) {
     return left.low === right.low && left.medium === right.medium;
   });
 }
-var PLACEHOLDER = "placeholder numbers not yet approved by Brava";
+var EXAMPLE_NOTICE = "an example, not advice";
 function originText(value) {
   if (value.preset === null) {
     return "custom";
@@ -11128,9 +11138,9 @@ function originText(value) {
     return `custom, started from the ${value.preset} preset`;
   }
   if (preset.unknownData !== value.unknownData || !sameRules(preset.rules, value.rules)) {
-    return preset.status === "approved" ? `custom, started from the ${value.preset} preset` : `custom, started from the ${value.preset} preset, ${PLACEHOLDER}`;
+    return `custom, started from the ${value.preset} preset, ${EXAMPLE_NOTICE}`;
   }
-  return preset.status === "approved" ? `from the ${preset.name} preset` : `from the ${preset.name} preset, ${PLACEHOLDER}`;
+  return `from the ${preset.name} preset, ${EXAMPLE_NOTICE}`;
 }
 function riskRulesLines(field, value) {
   if (value === void 0 || value === null || isEmptyRiskRules(value)) {
@@ -11871,6 +11881,13 @@ function planTeam(backup, existing, tag) {
 `;
   return { ...place(TEAM, text2, existing), fromTag: parsed.data.tag };
 }
+var UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function planInstallId(backup, existing, existingTeam) {
+  if (backup === void 0 || !UUID2.test(backup.trim()) || existing === backup) {
+    return void 0;
+  }
+  return existing === void 0 || existingTeam === void 0 ? backup : void 0;
+}
 function problemList(doc) {
   return mandateProblems(doc).map((problem) => `${problem.field} ${problem.code}`).join(", ");
 }
@@ -12016,17 +12033,23 @@ function planMigration(backup, existing, tag) {
     };
   }
   const plans = [team, policy, ...versions, journal];
-  const writeOrder = [policy, ...versions, journal, team];
+  const writeOrder = [policy, ...versions, journal];
+  const toWrites = (list) => list.flatMap((plan) => {
+    if (plan.write === void 0) {
+      return [];
+    }
+    const write = { name: plan.file.name, text: plan.write };
+    return [plan.version === void 0 ? write : { ...write, version: plan.version }];
+  });
+  const installId = planInstallId(backup.installId, existing.installId, existing.team);
   return {
     fromTag: team.fromTag,
     files: plans.map((plan) => plan.file),
-    writes: writeOrder.flatMap((plan) => {
-      if (plan.write === void 0) {
-        return [];
-      }
-      const write = { name: plan.file.name, text: plan.write };
-      return [plan.version === void 0 ? write : { ...write, version: plan.version }];
-    }),
+    writes: [
+      ...toWrites(writeOrder),
+      ...installId === void 0 ? [] : [{ name: INSTALL_ID_FILE, text: installId }],
+      ...toWrites([team])
+    ],
     next: nextStep(policy, existing.mandate)
   };
 }
@@ -12046,7 +12069,8 @@ function readTeamFiles(store, folder) {
     team: store.readText(pathInFolder(folder, "team.json")),
     mandate: store.readText(mandatePath),
     versions,
-    journal: store.readText(pathInFolder(folder, "journal.jsonl"))
+    journal: store.readText(pathInFolder(folder, "journal.jsonl")),
+    installId: store.readText(pathInFolder(folder, INSTALL_ID_FILE))
   };
 }
 function readFolder(store, folder, flag) {
@@ -13813,6 +13837,7 @@ function poolMarket(answer, pool) {
 
 // src/core/report-format.ts
 var NOT_RETURNED = "not returned";
+var REPORT_DATE_SOURCE = "report date";
 var MONTHS2 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function utcDay3(time) {
   const ms = Date.parse(time);
@@ -14078,7 +14103,7 @@ function historyFacts(market) {
 function poolReportFacts(input, rules) {
   const { decision, pool, policy } = input;
   const facts = [
-    fact2("week.end", "Date of the report", utcDay3(input.now) ?? "", "--now"),
+    fact2("week.end", "Date of the report", utcDay3(input.now) ?? "", REPORT_DATE_SOURCE),
     fact2("decision.outcome", "Decision of the review", decision.outcome, "decision.outcome"),
     poolIdFact(input),
     ...poolFacts(snapshotPool(input))
@@ -14748,8 +14773,8 @@ function weeklyFacts(input, week) {
       }
     }
   }
-  facts.push(fact2("week.start", "First day of the week", week.start, "--now"));
-  facts.push(fact2("week.end", "Last day of the week", week.end, "--now"));
+  facts.push(fact2("week.start", "First day of the week", week.start, REPORT_DATE_SOURCE));
+  facts.push(fact2("week.end", "Last day of the week", week.end, REPORT_DATE_SOURCE));
   facts.push(fact2("decision.outcome", "Decision", decision.outcome, "decision.outcome"));
   facts.push(
     fact2("decision.reason", "Reason for the decision", decision.reason, "decision.reason")
@@ -14759,7 +14784,7 @@ function weeklyFacts(input, week) {
       fact2("decision.gainPp", "Yield gain of the move", decision.gainPp, "decision.gainPp", "pp")
     );
   }
-  const shareLabel = decision.outcome === "REBALANCE" ? "Proposed share of" : "Share kept in";
+  const shareLabel = decision.outcome === "HOLD" ? "Share kept in" : "Proposed share of";
   for (const weight of decision.weights) {
     facts.push(
       fact2(
@@ -14849,7 +14874,7 @@ function holdingsSection(input, facts) {
       columns: [
         "Pool",
         "Balance",
-        "Share",
+        "Share of the account",
         window?.words ?? "30-day yield",
         ...extraKeys.map(fieldWords)
       ],
@@ -14858,6 +14883,7 @@ function holdingsSection(input, facts) {
   }
   return { heading: "Current holdings", blocks };
 }
+var STRATEGY_SHARES = "Shares here are shares of the strategy.";
 function fitSection2(input) {
   const { fit, snapshot } = input;
   if (!fit.checked) {
@@ -14870,7 +14896,7 @@ function fitSection2(input) {
   const blocks = [
     {
       kind: "paragraph",
-      text: `The current holdings against the policy: ${passCount(holdings)} of ${holdings.length} rules pass.`
+      text: `The current holdings against the policy: ${passCount(holdings)} of ${holdings.length} rules pass. ${STRATEGY_SHARES}`
     },
     rulesTable(snapshot, holdings)
   ];
@@ -14878,7 +14904,7 @@ function fitSection2(input) {
     blocks.push(
       {
         kind: "paragraph",
-        text: `The proposed split against the policy: ${passCount(proposal)} of ${proposal.length} rules pass.`
+        text: `The proposed split against the policy: ${passCount(proposal)} of ${proposal.length} rules pass. ${STRATEGY_SHARES}`
       },
       rulesTable(snapshot, proposal)
     );
@@ -14903,6 +14929,9 @@ function flipWords(input) {
   }
   return decision.flip === null ? NOT_RETURNED : datesInWords(decision.flip);
 }
+function flipNamesNoChange(flip, outcome) {
+  return flip.endsWith(`would give ${outcome}`);
+}
 function missingWords(input, what) {
   if (what === "--cost") {
     const limits3 = blockingLimits2(input);
@@ -14925,10 +14954,7 @@ function decisionSection(input, diarist) {
       key: "Gain",
       value: decision.gainPp === null ? NOT_RETURNED : formatPoints(decision.gainPp)
     },
-    {
-      key: "What would change it",
-      value: flipWords(input)
-    },
+    ...decision.flip !== null && !costNotQuoted(input) && flipNamesNoChange(decision.flip, decision.outcome) ? [] : [{ key: "What would change it", value: flipWords(input) }],
     ...decision.extras.map((field) => ({
       key: fieldWords(field.key),
       value: extraValue(field.key, field.value)

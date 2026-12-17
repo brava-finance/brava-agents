@@ -144,8 +144,8 @@ in `/workspace/brava/mandate-versions/v<N>.json`; the interview state is
    to `riskRules`, with the client's words, in `interview.json`. Never type a number yourself and
    never put a profile's values there. The client may change any number of the preset: record
    their value in `riskRules`. Send the Treasury Lead the preset's `note` word for word, for the
-   client: it says the numbers are an example, not advice, and placeholders until Brava approves
-   them. The read-back says so too. If the client declines risk grading, record `riskRules` as skipped.
+   client: it says the numbers are an example, the same for every client, not advice. The read-back
+   says so too. If the client declines risk grading, record `riskRules` as skipped.
    Then go back to step 3: the tool picks the next question (it asks `maxHighPct` and
    `minLowPct` only when risk rules are set).
 5. If `done` is true: make the first version as a draft (recipe "Save a draft", steps 1 to 3)
