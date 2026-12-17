@@ -1,8 +1,8 @@
-# Brava Treasury Team: install message v0.4 (treasury-v0.3.1)
+# Brava Treasury Team: install message v0.4 (treasury-v0.4.0)
 
 Paste this whole message into your main Grok Bot.
 
-You are setting up a treasury team of five Grok Bots for me, on top of Brava (an app for yield on
+You are setting up a treasury team of six Grok Bots for me, on top of Brava (an app for yield on
 stablecoins). You, the bot reading this, are the installer: you keep your current role and your
 other jobs; the treasury team lives in its own bots. A small command-line tool, `brava-treasury`,
 computes every number for the team; no bot works a number out itself. I sign every change in the
@@ -16,7 +16,7 @@ exists: keep what works, fix only what is missing or broken, and say "already do
 
 ## Three rules for the whole install
 
-- Only Brava · Treasury Lead ever writes to me; the other four bots never send me any message, not even a greeting.
+- Only Brava · Treasury Lead ever writes to me; the other five bots never send me any message, not even a greeting.
 - Every policy change, including the first version and any restore, is shown to me in full and saved only after I reply "confirm".
 - Do not continue until `team status` answers `"ready": true`.
 
@@ -24,16 +24,17 @@ exists: keep what works, fix only what is missing or broken, and say "already do
 
 A treasury team is never updated in place. An earlier team, from any version, is replaced: its
 files are kept in a backup folder, its bots and routines are deleted, and the team is installed
-fresh at treasury-v0.3.1. This message is both the install and the update.
+fresh at treasury-v0.4.0. This message is both the install and the update.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`
-   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.3.1` and the
-   second prints nothing, the team is already on treasury-v0.3.1: say "team already on treasury-v0.3.1" and go to
+   and `git -C /workspace/brava/agents status --porcelain`. If the first prints `treasury-v0.4.0` and the
+   second prints nothing, the team is already on treasury-v0.4.0: say "team already on treasury-v0.4.0" and go to
    step 1. The steps below keep what works.
 2. Otherwise, an earlier team is there when at least one of these exists: the folder
    `/workspace/brava`; a bot named "Brava · Treasury Lead", "Brava · Policy Officer",
-   "Brava · Yield Analyst", "Brava · Allocator" or "Brava · Diarist"; a routine named
-   "Brava daily data", "Brava daily compliance", "Brava daily digest", "Brava journal check" or
+   "Brava · Yield Analyst", "Brava · Allocator", "Brava · Diarist" or
+   "Brava · Contract Watcher"; a routine named "Brava daily data", "Brava daily compliance",
+   "Brava contract watch", "Brava daily digest", "Brava journal check" or
    "Brava weekly review". If none exists, say "no earlier team" and go to step 1.
 
 If an earlier team is there, tell me in one short message: you found an earlier treasury team
@@ -54,8 +55,8 @@ On "clear":
    ```
 
    Tell me the backup folder's name.
-2. Delete each of the five routines above that exists.
-3. Delete each of the five bots above that exists.
+2. Delete each of the six routines above that exists.
+3. Delete each of the six bots above that exists.
 4. Remove from your own memory the rule about "Brava · Treasury Lead"; step 5 saves the new one.
 5. If you could not delete a routine or a bot, list the ones left and tell me: "Please delete these
    in Grok, then reply done." WAIT for "done", then check again. If one is still there, STOP.
@@ -67,19 +68,19 @@ Then go to step 1.
 Run `node --version` on your computer and tell me the result in one line. If Node is missing,
 STOP. Step 2 checks that the version is new enough.
 
-## Step 2: get the team's files (pinned to treasury-v0.3.1)
+## Step 2: get the team's files (pinned to treasury-v0.4.0)
 
 Everything lives in `/workspace/brava`, never in `/tmp`.
 
 1. If `/workspace/brava/agents` exists, run `git -C /workspace/brava/agents describe --tags --exact-match`.
-   - It prints `treasury-v0.3.1`: already done.
+   - It prints `treasury-v0.4.0`: already done.
    - It prints anything else: STOP. Tell me what it printed and that step 0 replaces an earlier
      team: paste this whole message again, from the start.
 2. Otherwise:
 
    ```sh
    mkdir -p /workspace/brava
-   git clone --depth 1 --branch treasury-v0.3.1 https://github.com/brava-finance/brava-agents /workspace/brava/agents
+   git clone --depth 1 --branch treasury-v0.4.0 https://github.com/brava-finance/brava-agents /workspace/brava/agents
    ```
 
 3. Check the tool runs on this computer:
@@ -136,7 +137,7 @@ Otherwise:
 3. Write `/workspace/brava/team.json`:
 
    ```json
-   {"schema": "team.v1", "tag": "treasury-v0.3.1", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
+   {"schema": "team.v1", "tag": "treasury-v0.4.0", "workspace": {"id": "<workspace id>", "name": "<workspace name>"}, "strategy": {"id": "<strategy id>", "name": "<strategy name>"}, "bots": []}
    ```
 
 ## Step 5: remember one rule for yourself
@@ -147,7 +148,7 @@ brava_target_write myself." Keep your current role and other jobs as they are.
 
 ## Step 6: create the team
 
-These five bots, with exactly these names. Each reads two files: the team protocol and its own
+These six bots, with exactly these names. Each reads two files: the team protocol and its own
 skill.
 
 | Bot | `role` | Its skill |
@@ -157,6 +158,7 @@ skill.
 | Brava · Yield Analyst | `yield-analyst` | `/workspace/brava/agents/treasury/skills/yield-analyst/SKILL.md` |
 | Brava · Allocator | `allocator` | `/workspace/brava/agents/treasury/skills/allocator/SKILL.md` |
 | Brava · Diarist | `diarist` | `/workspace/brava/agents/treasury/skills/diarist/SKILL.md` |
+| Brava · Contract Watcher | `contract-watcher` | `/workspace/brava/agents/treasury/skills/contract-watcher/SKILL.md` |
 
 1. Check the team as it is now:
 
@@ -164,7 +166,7 @@ skill.
    node /workspace/brava/agents/treasury/brava-treasury.mjs team status --team /workspace/brava/team.json
    ```
 
-   If `ready` is true and all five bots still exist under their exact names: already done, go to
+   If `ready` is true and all six bots still exist under their exact names: already done, go to
    step 7. If one was deleted, remove its row from `team.json` and go on: only that bot is created
    and asked again.
 2. For each role whose `installed` is false, create the bot with exactly its name (if a bot with

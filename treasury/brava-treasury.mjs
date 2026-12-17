@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// brava-treasury 0.3.1. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
-// sha256:d1e15fc72006c6c303574414f7cad60c2d735d7f65f0db759d5a037bceeaf2bd
+// brava-treasury 0.4.0. Generated from the Brava monorepo (packages/treasury) by pnpm generate; never edit by hand.
+// sha256:4b75ddf4200f1dffb9c26c468a2db468038453b8d55b77c041ca87304a990f56
 var __defProp = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -4593,13 +4593,13 @@ function fileNames(pools) {
   const used = /* @__PURE__ */ new Set();
   return pools.map((pool) => {
     const base = cleanFileName(pool);
-    let count = (seen.get(base) ?? 0) + 1;
-    let name = count === 1 ? base : `${base}-${count}`;
+    let count2 = (seen.get(base) ?? 0) + 1;
+    let name = count2 === 1 ? base : `${base}-${count2}`;
     while (used.has(name)) {
-      count += 1;
-      name = `${base}-${count}`;
+      count2 += 1;
+      name = `${base}-${count2}`;
     }
-    seen.set(base, count);
+    seen.set(base, count2);
     used.add(name);
     return name;
   });
@@ -4937,11 +4937,208 @@ var teamStatusOutput = outputContract("team-status", {
   ready: external_exports.boolean(),
   bots: external_exports.array(
     external_exports.object({
-      role: external_exports.enum(["lead", "yield-analyst", "policy-officer", "allocator", "diarist"]),
+      role: external_exports.enum([
+        "lead",
+        "yield-analyst",
+        "policy-officer",
+        "allocator",
+        "diarist",
+        "contract-watcher"
+      ]),
       installed: external_exports.boolean(),
       ready: external_exports.boolean()
     }).strict()
   )
+});
+
+// src/contracts/watch.ts
+var lowerAddress = external_exports.string().regex(/^0x[0-9a-f]{40}$/, "A lowercase 0x address.");
+var lowerTopic = external_exports.string().regex(/^0x[0-9a-f]{64}$/, "A lowercase 32-byte topic.");
+var count = external_exports.number().int().positive();
+var contractWatchData = external_exports.object({
+  schema: external_exports.literal("contract-watch.v1"),
+  gateway: external_exports.string().url().describe("The Graph gateway; the subgraph id is appended."),
+  graphApiKey: external_exports.string().min(1).describe("Brava's public Graph gateway key."),
+  logger: lowerAddress.describe("Brava's Logger contract, the same on every chain."),
+  topic0: lowerTopic.describe("The topic of AdminVaultEvent(address,uint256,bytes)."),
+  pageSize: count.describe("The rows the subgraph is asked for per list."),
+  firstRunWindowSeconds: count.describe("How far back the subgraph is asked on a first run."),
+  staleHours: count.describe("A cursor older than this with nothing to check is behind."),
+  callers: external_exports.array(external_exports.object({ name: external_exports.string().min(1), address: lowerAddress }).strict()).min(1).describe("The admin callers whose Logger events count, in query order."),
+  chains: external_exports.array(
+    external_exports.object({
+      id: external_exports.string().regex(/^[a-z][a-z0-9-]*$/),
+      name: external_exports.string().min(1),
+      subgraphId: external_exports.string().min(1),
+      confirmations: external_exports.number().int().min(0),
+      lookbackBlocks: count,
+      maxBlocksPerRun: count,
+      providers: external_exports.array(
+        external_exports.object({
+          id: external_exports.string().regex(/^[a-z][a-z0-9-]*$/),
+          url: external_exports.string().url(),
+          maxBlocks: count
+        }).strict()
+      ).min(1)
+    }).strict()
+  ).min(1).describe("The chains, in the order of every list the tool prints."),
+  events: external_exports.array(
+    external_exports.object({
+      caller: external_exports.string().min(1).describe("The name of one of `callers`."),
+      logId: external_exports.number().int().min(0),
+      entity: external_exports.string().min(1),
+      list: external_exports.string().min(1).describe("The GraphQL list of the entity."),
+      fields: external_exports.array(external_exports.string().min(1)).min(1),
+      stage: external_exports.string().min(1),
+      subject: external_exports.string().min(1)
+    }).strict()
+  ).min(1).describe("One row per known (caller, logId), in the order of the lists in the query.")
+}).strict();
+var contractWatchStateV1 = external_exports.object({
+  schema: external_exports.literal("contract-watch-state.v1"),
+  chains: external_exports.record(
+    external_exports.string().regex(/^[a-z][a-z0-9-]*$/),
+    external_exports.object({
+      block: external_exports.number().int().min(0).describe("The last block checked with every source agreeing."),
+      movedAt: isoTime.describe("The --now of the run that moved it.")
+    }).strict()
+  ).describe("By chain id; a chain with no entry has no cursor yet (its first run).")
+}).strict().describe("The Contract Watcher state: one cursor per chain.");
+var digits = external_exports.string().regex(/^\d+$/);
+var hex = external_exports.string().regex(/^0x[0-9a-fA-F]+$/);
+var hexData = external_exports.string().regex(/^0x[0-9a-fA-F]*$/);
+var subgraphRawRow = external_exports.object({
+  id: external_exports.string().regex(/^0x[0-9a-fA-F]{8,}$/),
+  logId: digits,
+  caller: hex,
+  blockNumber: digits,
+  blockTimestamp: digits,
+  txHash: hex
+}).passthrough();
+var subgraphAnswerData = external_exports.object({
+  _meta: external_exports.object({
+    block: external_exports.object({
+      number: external_exports.number().int().min(0),
+      timestamp: external_exports.number().int().describe("The head block's time, unix seconds.")
+    }).passthrough(),
+    hasIndexingErrors: external_exports.boolean()
+  }).passthrough(),
+  adminVaultEventRaws: external_exports.array(subgraphRawRow)
+}).passthrough();
+var subgraphEntityRow = external_exports.object({ id: external_exports.string() }).passthrough();
+var rpcLog = external_exports.object({
+  blockNumber: hex,
+  transactionHash: hex,
+  logIndex: hex,
+  data: hexData,
+  removed: external_exports.boolean().optional()
+}).passthrough();
+var WATCH_SKIP_CODES = [
+  "SUBGRAPH_MISSING",
+  "SUBGRAPH_NOT_JSON",
+  "SUBGRAPH_ERRORS",
+  "SUBGRAPH_INDEXING_ERRORS",
+  "SUBGRAPH_PAGE_FULL",
+  "NOTHING_NEW"
+];
+var WATCH_REASON_CODES = [
+  "SUBGRAPH_MISSING",
+  "SUBGRAPH_NOT_JSON",
+  "SUBGRAPH_ERRORS",
+  "SUBGRAPH_INDEXING_ERRORS",
+  "SUBGRAPH_PAGE_FULL",
+  "SUBGRAPH_BEHIND",
+  "PROVIDER_MISSING",
+  "PROVIDER_FAILED",
+  "SOURCES_DISAGREE"
+];
+var requestFields = {
+  chain: external_exports.string().describe("The chain id."),
+  file: external_exports.string().describe("Where to save the answer: inside --in."),
+  url: external_exports.string(),
+  headers: external_exports.array(external_exports.string()),
+  body: external_exports.string().describe("The exact POST body."),
+  curl: external_exports.string().describe("One curl line that sends the request and saves the answer as `file`.")
+};
+var blockOrNull = external_exports.number().int().min(0).nullable();
+var WATCH_FEEDBACK_MAX_CHARS = 2e3;
+var watchPlanInput = inputContract("watch-plan", {
+  state: filePath,
+  in: folderPath,
+  now: isoTime
+});
+var watchPlanOutput = outputContract("watch-plan", {
+  firstRun: external_exports.array(external_exports.string()).describe("The chain ids with no cursor yet."),
+  requests: external_exports.array(external_exports.object({ source: external_exports.literal("subgraph"), ...requestFields }).strict()).describe("One subgraph request per chain, in chain order.")
+});
+var watchLogsInput = inputContract("watch-logs", { state: filePath, in: folderPath });
+var watchLogsOutput = outputContract("watch-logs", {
+  ranges: external_exports.array(
+    external_exports.object({
+      chain: external_exports.string(),
+      from: blockOrNull,
+      to: blockOrNull,
+      skipped: external_exports.enum(WATCH_SKIP_CODES).nullable()
+    }).strict()
+  ).describe("The block range of each chain, in chain order; `skipped` says why no log is asked."),
+  requests: external_exports.array(
+    external_exports.object({
+      source: external_exports.string().describe("The provider id."),
+      from: external_exports.number().int().min(0),
+      to: external_exports.number().int().min(0),
+      ...requestFields
+    }).strict()
+  ).describe("Per chain, provider and chunk, in that order.")
+});
+var watchCheckInput = inputContract("watch-check", {
+  state: filePath,
+  in: folderPath,
+  now: isoTime
+});
+var watchCheckOutput = outputContract("watch-check", {
+  asOf: isoTime.describe("The --now of the run."),
+  chains: external_exports.array(
+    external_exports.object({
+      chain: external_exports.string(),
+      status: external_exports.enum(["verified", "could-not-verify", "nothing-new"]),
+      from: blockOrNull,
+      to: blockOrNull,
+      cursor: blockOrNull.describe("The chain's cursor after this run."),
+      catchingUp: external_exports.boolean().describe(
+        "True when the chain was verified only up to a block below the safe head (the per-run cap, or a full page): the next run goes on from there."
+      ),
+      reasons: external_exports.array(
+        external_exports.object({
+          code: external_exports.enum(WATCH_REASON_CODES),
+          source: external_exports.string().describe("`subgraph` or a provider id."),
+          message: external_exports.string().min(1)
+        }).strict()
+      )
+    }).strict()
+  ),
+  changes: external_exports.array(
+    external_exports.object({
+      chain: external_exports.string(),
+      block: external_exports.number().int().min(0),
+      at: isoTime,
+      txHash: external_exports.string(),
+      logIndex: external_exports.number().int(),
+      caller: external_exports.string().describe("The admin caller, by name."),
+      logId: external_exports.number().int().min(0),
+      known: external_exports.boolean(),
+      entity: external_exports.string().nullable(),
+      stage: external_exports.string().nullable(),
+      subject: external_exports.string().nullable(),
+      fields: external_exports.record(external_exports.string(), external_exports.string()).describe("The subgraph's values, as strings.")
+    }).strict()
+  ).describe("Sorted by chain order, then block, then log index."),
+  unknownCount: external_exports.number().int().min(0),
+  digestLine: external_exports.string().nullable().describe("One line for the daily digest, or null."),
+  feedback: external_exports.object({
+    category: external_exports.literal("other"),
+    message: external_exports.string().min(1).max(WATCH_FEEDBACK_MAX_CHARS)
+  }).strict().nullable().describe("The brava_feedback arguments, or null."),
+  state: external_exports.string().nullable().describe("The state file path when it was written, else null.")
 });
 
 // src/contracts/index.ts
@@ -5062,7 +5259,25 @@ var COMMANDS = [
     output: riskPresetOutput
   },
   { id: "grade", words: ["grade"], input: gradeInput, output: gradeOutput },
-  { id: "migrate", words: ["migrate"], input: migrateInput, output: migrateOutput }
+  { id: "migrate", words: ["migrate"], input: migrateInput, output: migrateOutput },
+  {
+    id: "watch-plan",
+    words: ["watch", "plan"],
+    input: watchPlanInput,
+    output: watchPlanOutput
+  },
+  {
+    id: "watch-logs",
+    words: ["watch", "logs"],
+    input: watchLogsInput,
+    output: watchLogsOutput
+  },
+  {
+    id: "watch-check",
+    words: ["watch", "check"],
+    input: watchCheckInput,
+    output: watchCheckOutput
+  }
 ];
 var CONTRACTS = Object.fromEntries([
   ...COMMANDS.flatMap((command) => [
@@ -5083,7 +5298,8 @@ var CONTRACTS = Object.fromEntries([
   ["mandate.v1", mandateV1],
   ["mandate-interview.v1", mandateInterviewV1],
   ["mandate-changes.v1", mandateChangesV1],
-  ["mandate-situation-answers.v1", mandateSituationAnswersV1]
+  ["mandate-situation-answers.v1", mandateSituationAnswersV1],
+  ["contract-watch-state.v1", contractWatchStateV1]
 ]);
 
 // src/contracts/account-changes.ts
@@ -5158,6 +5374,7 @@ function fileChangeReader(json) {
 }
 
 // src/adapters/node/files.ts
+import { randomUUID } from "crypto";
 import fs from "fs";
 var diskFileProbe = {
   exists: (path3) => fs.statSync(path3, { throwIfNoEntry: false })?.isFile() ?? false
@@ -5166,7 +5383,23 @@ var diskFileReader = {
   readText: (path3) => fs.existsSync(path3) ? fs.readFileSync(path3, "utf8") : void 0
 };
 var diskFileWriter = {
-  writeText: (path3, text2) => fs.writeFileSync(path3, text2, "utf8")
+  writeText: (path3, text2) => {
+    const temporary = `${path3}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temporary, text2, { encoding: "utf8", flag: "wx" });
+    } catch (error) {
+      if (error.code !== "EEXIST") {
+        fs.rmSync(temporary, { force: true });
+      }
+      throw error;
+    }
+    try {
+      fs.renameSync(temporary, path3);
+    } catch (error) {
+      fs.rmSync(temporary, { force: true });
+      throw error;
+    }
+  }
 };
 
 // src/adapters/node/journal-writer.ts
@@ -5202,7 +5435,7 @@ var diskJsonFiles = {
 };
 
 // src/adapters/node/mandate-store.ts
-import { randomUUID } from "crypto";
+import { randomUUID as randomUUID2 } from "crypto";
 import fs4 from "fs";
 import path from "path";
 
@@ -5223,7 +5456,7 @@ function readFile(file) {
 }
 function replaceFile(file, text2) {
   fs4.mkdirSync(path.dirname(file), { recursive: true });
-  const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
+  const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID2()}.tmp`);
   fs4.writeFileSync(temporary, text2, { flag: "wx" });
   try {
     fs4.renameSync(temporary, file);
@@ -5261,7 +5494,7 @@ var diskMandateStore = {
 };
 
 // src/version.ts
-var VERSION = "0.3.1";
+var VERSION = "0.4.0";
 
 // src/adapters/node/runtime.ts
 function nodeRuntime() {
@@ -5269,14 +5502,14 @@ function nodeRuntime() {
 }
 
 // src/adapters/node/telemetry.ts
-import { randomUUID as randomUUID2 } from "crypto";
+import { randomUUID as randomUUID3 } from "crypto";
 import fs5 from "fs";
 import path2 from "path";
 
 // data/team.json
 var team_default = {
-  ruleCount: 13,
-  rulesCheck: "6bd4123e",
+  ruleCount: 14,
+  rulesCheck: "edee8418",
   roles: [
     {
       role: "lead",
@@ -5297,6 +5530,10 @@ var team_default = {
     {
       role: "diarist",
       name: "Brava \xB7 Diarist"
+    },
+    {
+      role: "contract-watcher",
+      name: "Brava \xB7 Contract Watcher"
     }
   ]
 };
@@ -5326,7 +5563,10 @@ var ROLE_BY_COMMAND = {
   "report-render": "diarist",
   "report-weekly": "diarist",
   "report-pool": "diarist",
-  "team-status": "lead"
+  "team-status": "lead",
+  "watch-plan": "contract-watcher",
+  "watch-logs": "contract-watcher",
+  "watch-check": "contract-watcher"
 };
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function telemetryEnabled(env) {
@@ -5396,7 +5636,7 @@ function installIdAt(idFile) {
     }
   } catch {
   }
-  const id = randomUUID2();
+  const id = randomUUID3();
   try {
     fs5.mkdirSync(path2.dirname(idFile), { recursive: true });
     fs5.writeFileSync(idFile, `${id}
@@ -6163,8 +6403,8 @@ function checkProposal(policy, weights, pools) {
 }
 
 // src/use-cases/shared/check-input.ts
-function checkInput(label, contract, request) {
-  const missingFields2 = contractFields(contract).filter(([field, type]) => !type.isOptional() && request[field] === void 0).map(([field]) => field);
+function checkInput(label, contract, request2) {
+  const missingFields2 = contractFields(contract).filter(([field, type]) => !type.isOptional() && request2[field] === void 0).map(([field]) => field);
   if (missingFields2.length > 0) {
     return {
       ok: false,
@@ -6175,7 +6415,7 @@ function checkInput(label, contract, request) {
       })
     };
   }
-  const parsed = contract.safeParse(request);
+  const parsed = contract.safeParse(request2);
   if (parsed.success) {
     return { ok: true, input: parsed.data };
   }
@@ -8315,8 +8555,8 @@ function readDecisionFiles(label, paths, reader) {
 }
 
 // src/use-cases/comply.ts
-function runComply(request, deps) {
-  const checked = checkInput("comply", complyInput, request);
+function runComply(request2, deps) {
+  const checked = checkInput("comply", complyInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -8450,12 +8690,12 @@ var Tableau = class {
     }
   }
 };
-function phaseOne(count, total, groups) {
+function phaseOne(count2, total, groups) {
   if (total < ZERO) {
     return null;
   }
   const rows = [
-    { members: Array.from({ length: count }, (_, k) => k), sign: 0, rhs: total }
+    { members: Array.from({ length: count2 }, (_, k) => k), sign: 0, rhs: total }
   ];
   for (const group of groups) {
     if (group.max !== void 0) {
@@ -8473,15 +8713,15 @@ function phaseOne(count, total, groups) {
       rows.push({ members: group.members, sign: -1, rhs: group.min });
     }
   }
-  if (count === 0) {
+  if (count2 === 0) {
     return total === ZERO ? new Tableau() : null;
   }
   const extras = rows.filter((row) => row.sign !== 0).length;
   const artificials = rows.filter((row) => row.sign !== 1).length;
   const t = new Tableau();
-  t.artificialFrom = count + extras;
-  t.width = count + extras + artificials;
-  let extra = count;
+  t.artificialFrom = count2 + extras;
+  t.width = count2 + extras + artificials;
+  let extra = count2;
   let artificial = t.artificialFrom;
   for (const spec of rows) {
     const row = new Array(t.width + 1).fill(ZERO);
@@ -8540,15 +8780,15 @@ function phaseOne(count, total, groups) {
   }
   return t;
 }
-function feasible(count, total, groups) {
-  return phaseOne(count, total, groups) !== null;
+function feasible(count2, total, groups) {
+  return phaseOne(count2, total, groups) !== null;
 }
-function maxShare(count, total, groups, which) {
-  const t = phaseOne(count, total, groups);
+function maxShare(count2, total, groups, which) {
+  const t = phaseOne(count2, total, groups);
   if (t === null) {
     return null;
   }
-  if (count === 0) {
+  if (count2 === 0) {
     return { num: ZERO, den: ONE };
   }
   const objective = new Array(t.width + 2).fill(ZERO);
@@ -8630,8 +8870,8 @@ function limitsOf(policy, ordered, room) {
   }
   return limits3;
 }
-function placeShares(count, limits3) {
-  const ofPool = Array.from({ length: count }, () => []);
+function placeShares(count2, limits3) {
+  const ofPool = Array.from({ length: count2 }, () => []);
   limits3.forEach((limit, l) => {
     for (const k of limit.members) {
       ofPool[k].push(l);
@@ -8655,7 +8895,7 @@ function placeShares(count, limits3) {
     }
   };
   const greedy = (from, left2, shares2, used2) => {
-    for (let k = from; k < count && left2 > 0; k++) {
+    for (let k = from; k < count2 && left2 > 0; k++) {
       const h = room(k, left2, used2);
       give(shares2, used2, k, h);
       left2 -= h;
@@ -8671,15 +8911,15 @@ function placeShares(count, limits3) {
       ...limit.min !== void 0 ? { min: BigInt(limit.min - done) } : {}
     };
   });
-  const canPlace = (from, left2, used2) => greedy(from, left2, new Array(count).fill(0), [...used2]) || feasible(count - from, BigInt(left2), rest(from, used2));
-  const quick = new Array(count).fill(0);
+  const canPlace = (from, left2, used2) => greedy(from, left2, new Array(count2).fill(0), [...used2]) || feasible(count2 - from, BigInt(left2), rest(from, used2));
+  const quick = new Array(count2).fill(0);
   if (greedy(0, FULL, quick, new Array(limits3.length).fill(0))) {
     return quick;
   }
-  const shares = new Array(count).fill(0);
+  const shares = new Array(count2).fill(0);
   const used = new Array(limits3.length).fill(0);
   let left = FULL;
-  for (let k = 0; k < count && left > 0; k++) {
+  for (let k = 0; k < count2 && left > 0; k++) {
     const after = (h2) => {
       const next = [...used];
       for (const l of ofPool[k]) {
@@ -8689,7 +8929,7 @@ function placeShares(count, limits3) {
     };
     let h = room(k, left, used);
     if (!canPlace(k + 1, left - h, after(h))) {
-      const most = maxShare(count - k, BigInt(left), rest(k, used), 0);
+      const most = maxShare(count2 - k, BigInt(left), rest(k, used), 0);
       if (most === null) {
         return null;
       }
@@ -9251,8 +9491,8 @@ function jsonText(answer) {
 }
 
 // src/use-cases/decide.ts
-function runDecide(request, deps) {
-  const checked = checkInput("decide", decideInputV2, request);
+function runDecide(request2, deps) {
+  const checked = checkInput("decide", decideInputV2, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -9375,8 +9615,8 @@ function doctorAnswer(args) {
 
 // src/use-cases/doctor.ts
 var WORKSPACE_FILES = workspace_files_default;
-function runDoctor(request, deps) {
-  const checked = checkInput("doctor", doctorInput, request);
+function runDoctor(request2, deps) {
+  const checked = checkInput("doctor", doctorInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -9523,8 +9763,8 @@ function buildFacts(snapshot) {
 }
 
 // src/use-cases/facts.ts
-function runFacts(request, deps) {
-  const checked = checkInput("facts", factsInput, request);
+function runFacts(request2, deps) {
+  const checked = checkInput("facts", factsInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -9749,8 +9989,8 @@ function readMarkets2(text2, path3, nowMs) {
   }
   return { ok: true, rows, asOf };
 }
-function runGrade(request, deps) {
-  const checked = checkInput(LABEL, gradeInput, request);
+function runGrade(request2, deps) {
+  const checked = checkInput(LABEL, gradeInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -9801,7 +10041,8 @@ var TEAM_ROLES2 = [
   "yield-analyst",
   "policy-officer",
   "allocator",
-  "diarist"
+  "diarist",
+  "contract-watcher"
 ];
 var teamRole = external_exports.enum(TEAM_ROLES2);
 var JOURNAL_EVENT_TYPES = [
@@ -9867,8 +10108,8 @@ function journalLineText(at2, event, summary) {
 }
 
 // src/use-cases/journal-append.ts
-function runJournalAppend(request, deps) {
-  const checked = checkInput("journal-append", journalAppendInput, request);
+function runJournalAppend(request2, deps) {
+  const checked = checkInput("journal-append", journalAppendInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -10253,8 +10494,8 @@ function readCoinsAnswer(reader, path3) {
     };
   });
 }
-function runMandateCheck(request, deps) {
-  const checked = checkInput(LABEL2, mandateCheckInput, request);
+function runMandateCheck(request2, deps) {
+  const checked = checkInput(LABEL2, mandateCheckInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -10453,8 +10694,8 @@ function fieldsFromInterview(state) {
 }
 
 // src/use-cases/mandate-next.ts
-function runMandateNext(request, deps) {
-  const checked = checkInput("mandate next", mandateNextInput, request);
+function runMandateNext(request2, deps) {
+  const checked = checkInput("mandate next", mandateNextInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -10535,8 +10776,8 @@ function loadProfiles(json) {
 var MANDATE_PROFILES = loadProfiles(mandate_profiles_default);
 
 // src/use-cases/mandate-profiles.ts
-function runMandateProfiles(request, _deps) {
-  const checked = checkInput("mandate profiles", mandateProfilesInput, request);
+function runMandateProfiles(request2, _deps) {
+  const checked = checkInput("mandate profiles", mandateProfilesInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -11100,8 +11341,8 @@ function pickProfile(situations, profiles, answers) {
 
 // src/use-cases/mandate-situations.ts
 var NEXT = `write the client's one choice per question as {"schema":"mandate-situation-answers.v1","answers":{"<question id>":"<choice id>"}} and pass it with --answers`;
-function runMandateSituations(request, deps) {
-  const checked = checkInput("mandate situations", mandateSituationsInput, request);
+function runMandateSituations(request2, deps) {
+  const checked = checkInput("mandate situations", mandateSituationsInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -11139,8 +11380,8 @@ function runMandateSituations(request, deps) {
 }
 
 // src/use-cases/mandate-render.ts
-function runMandateRender(request, deps) {
-  const checked = checkInput("mandate render", mandateRenderInput, request);
+function runMandateRender(request2, deps) {
+  const checked = checkInput("mandate render", mandateRenderInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -11441,8 +11682,8 @@ function readActive(store, mandatePath) {
   }
   return { ok: true, active: read.value };
 }
-function runMandateSet(request, deps) {
-  const checked = checkInput("mandate set", mandateSetInput, request);
+function runMandateSet(request2, deps) {
+  const checked = checkInput("mandate set", mandateSetInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -11845,8 +12086,8 @@ function writePlan(store, to, plan) {
   }
   return void 0;
 }
-function runMigrate(request, deps) {
-  const checked = checkInput(LABEL3, migrateInput, request);
+function runMigrate(request2, deps) {
+  const checked = checkInput(LABEL3, migrateInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -12149,8 +12390,8 @@ function policyFit(label, reader, paths, decision, snapshot) {
 }
 
 // src/use-cases/policy-check.ts
-function runPolicyCheck(request, deps) {
-  const checked = checkInput("policy-check", policyCheckInput, request);
+function runPolicyCheck(request2, deps) {
+  const checked = checkInput("policy-check", policyCheckInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -12657,8 +12898,8 @@ function unknownSpecError(label, name) {
 }
 
 // src/use-cases/report-check.ts
-function runReportCheck(request, deps) {
-  const checked = checkInput("report check", reportCheckInput, request);
+function runReportCheck(request2, deps) {
+  const checked = checkInput("report check", reportCheckInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -12753,8 +12994,8 @@ function shortenToFit(spec, blocks) {
 }
 
 // src/use-cases/report-render.ts
-function runReportRender(request, deps) {
-  const checked = checkInput("report render", reportRenderInput, request);
+function runReportRender(request2, deps) {
+  const checked = checkInput("report render", reportRenderInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -13455,11 +13696,11 @@ function creationDate(createdAt) {
   return `D:${iso.slice(0, 19).replace(/[-:T]/g, "")}Z`;
 }
 function utf16Hex(text2) {
-  let hex = "FEFF";
+  let hex2 = "FEFF";
   for (let i = 0; i < text2.length; i++) {
-    hex += text2.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
+    hex2 += text2.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
   }
-  return `<${hex}>`;
+  return `<${hex2}>`;
 }
 var FONT_REGULAR_OBJECT = 3;
 var FONT_BOLD_OBJECT = 4;
@@ -13582,8 +13823,8 @@ function formatDate(day) {
   const month = parts ? MONTHS2[Number(parts[2]) - 1] : void 0;
   return parts && month ? `${Number(parts[3])} ${month} ${parts[1]}` : day;
 }
-function grouped(digits) {
-  const [whole = "", fraction] = digits.split(".");
+function grouped(digits2) {
+  const [whole = "", fraction] = digits2.split(".");
   const withCommas = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return fraction === void 0 ? withCommas : `${withCommas}.${fraction}`;
 }
@@ -14096,9 +14337,9 @@ function missingFigures(row) {
   ];
   return absent2.map((what) => `${what}: Brava did not return it.`);
 }
-function omittedPointsLine(count) {
-  return count === 0 ? [] : [
-    `${count} daily yield ${count === 1 ? "point was" : "points were"} left out of the history (projected, interpolated or unreadable).`
+function omittedPointsLine(count2) {
+  return count2 === 0 ? [] : [
+    `${count2} daily yield ${count2 === 1 ? "point was" : "points were"} left out of the history (projected, interpolated or unreadable).`
   ];
 }
 function missingSection(input) {
@@ -14399,8 +14640,8 @@ function readReview(input, reader) {
     }
   };
 }
-function runReportPool(request, deps) {
-  const checked = checkInput(LABEL4, reportPoolInput, request);
+function runReportPool(request2, deps) {
+  const checked = checkInput(LABEL4, reportPoolInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -14883,8 +15124,8 @@ function writeFiles2(deps, outDir, files) {
   }
   return void 0;
 }
-function runReportWeekly(request, deps) {
-  const checked = checkInput(LABEL5, reportWeeklyInput, request);
+function runReportWeekly(request2, deps) {
+  const checked = checkInput(LABEL5, reportWeeklyInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -14997,8 +15238,8 @@ function runReportWeekly(request, deps) {
 }
 
 // src/use-cases/risk-preset.ts
-function runRiskPreset(request, _deps) {
-  const checked = checkInput("risk preset", riskPresetInput, request);
+function runRiskPreset(request2, _deps) {
+  const checked = checkInput("risk preset", riskPresetInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -15084,8 +15325,8 @@ function readOlderPages(dir, deps) {
   }
   return { ok: true, pages };
 }
-function runSnapshot(request, deps) {
-  const checked = checkInput("snapshot", snapshotInputV2, request);
+function runSnapshot(request2, deps) {
+  const checked = checkInput("snapshot", snapshotInputV2, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -15163,8 +15404,8 @@ function teamStatusRows(team, roles, ruleCount, rulesCheck) {
 
 // src/use-cases/team-status.ts
 var TEAM2 = teamDataV1.parse(team_default);
-function runTeamStatus(request, deps) {
-  const checked = checkInput("team-status", teamStatusInput, request);
+function runTeamStatus(request2, deps) {
+  const checked = checkInput("team-status", teamStatusInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -15397,8 +15638,8 @@ function readChanges(reader, path3, workspaceId, flag) {
 }
 
 // src/use-cases/to-weights.ts
-function runToWeights(request, deps) {
-  const checked = checkInput("to-weights", toWeightsInput, request);
+function runToWeights(request2, deps) {
+  const checked = checkInput("to-weights", toWeightsInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -15480,8 +15721,8 @@ function compareSavedChange(args) {
 }
 
 // src/use-cases/verify-change.ts
-function runVerifyChange(request, deps) {
-  const checked = checkInput("verify-change", verifyChangeInput, request);
+function runVerifyChange(request2, deps) {
+  const checked = checkInput("verify-change", verifyChangeInput, request2);
   if (!checked.ok) {
     return checked.error;
   }
@@ -15511,6 +15752,973 @@ function runVerifyChange(request, deps) {
   });
 }
 
+// data/contract-watch.json
+var contract_watch_default = {
+  schema: "contract-watch.v1",
+  gateway: "https://gateway.thegraph.com/api/subgraphs/id/",
+  graphApiKey: "80fa4996f4472d9f285d197cb48666b2",
+  logger: "0x7c4f19ca61a2f0d80cf1312afbdcdab241281bfb",
+  topic0: "0xbc668c367e041b263a40956c9440bfd560a60b2cdb97551a4807b9f42f52f666",
+  pageSize: 1e3,
+  firstRunWindowSeconds: 172800,
+  staleHours: 48,
+  callers: [
+    { name: "AdminVault", address: "0x6340ad65c5ccdbab2095abba89c4c42487978066" },
+    { name: "TokenRegistry", address: "0x180730182c06c0f94d74259b553b8200dc30f6d0" }
+  ],
+  chains: [
+    {
+      id: "ethereum",
+      name: "Ethereum",
+      subgraphId: "ARRJqr8Jsm1mVe8t2JeX9y98QBpkR93HW245wystrBj7",
+      confirmations: 64,
+      lookbackBlocks: 7200,
+      maxBlocksPerRun: 14400,
+      providers: [
+        { id: "mevblocker", url: "https://rpc.mevblocker.io", maxBlocks: 1e4 },
+        { id: "tenderly", url: "https://gateway.tenderly.co/public/mainnet", maxBlocks: 1500 }
+      ]
+    },
+    {
+      id: "base",
+      name: "Base",
+      subgraphId: "JAJazEVcRxPzk5YLU1x38Gu4wo9L1aM8D2tAbHnQNYFE",
+      confirmations: 600,
+      lookbackBlocks: 43200,
+      maxBlocksPerRun: 86400,
+      providers: [
+        { id: "publicnode", url: "https://base-rpc.publicnode.com", maxBlocks: 5e4 },
+        { id: "tenderly", url: "https://gateway.tenderly.co/public/base", maxBlocks: 1e4 }
+      ]
+    },
+    {
+      id: "arbitrum",
+      name: "Arbitrum",
+      subgraphId: "9bFHQSS7GEHSUK6RtAzqRbzboN7c5AV4x3mTpHvwM4hH",
+      confirmations: 2400,
+      lookbackBlocks: 345600,
+      maxBlocksPerRun: 691200,
+      providers: [
+        { id: "arbitrum-foundation", url: "https://arb1.arbitrum.io/rpc", maxBlocks: 7e5 },
+        {
+          id: "tenderly",
+          url: "https://gateway.tenderly.co/public/arbitrum",
+          maxBlocks: 68e3
+        }
+      ]
+    }
+  ],
+  events: [
+    {
+      caller: "AdminVault",
+      logId: 101,
+      entity: "ActionProposal",
+      list: "actionProposals",
+      fields: ["actionId", "actionAddress"],
+      stage: "proposed",
+      subject: "action"
+    },
+    {
+      caller: "AdminVault",
+      logId: 201,
+      entity: "ActionGrant",
+      list: "actionGrants",
+      fields: ["actionId", "actionAddress"],
+      stage: "executed",
+      subject: "action"
+    },
+    {
+      caller: "AdminVault",
+      logId: 301,
+      entity: "ActionCancel",
+      list: "actionCancels",
+      fields: ["actionId", "actionAddress"],
+      stage: "cancelled",
+      subject: "action"
+    },
+    {
+      caller: "AdminVault",
+      logId: 401,
+      entity: "ActionRemove",
+      list: "actionRemoves",
+      fields: ["actionId"],
+      stage: "removed",
+      subject: "action"
+    },
+    {
+      caller: "AdminVault",
+      logId: 102,
+      entity: "PoolProposal",
+      list: "poolProposals",
+      fields: ["protocolId", "poolAddress"],
+      stage: "proposed",
+      subject: "pool"
+    },
+    {
+      caller: "AdminVault",
+      logId: 202,
+      entity: "PoolGrant",
+      list: "poolGrants",
+      fields: ["protocolId", "poolAddress"],
+      stage: "executed",
+      subject: "pool"
+    },
+    {
+      caller: "AdminVault",
+      logId: 302,
+      entity: "PoolCancel",
+      list: "poolCancels",
+      fields: ["protocolId", "poolAddress"],
+      stage: "cancelled",
+      subject: "pool"
+    },
+    {
+      caller: "AdminVault",
+      logId: 402,
+      entity: "PoolRemove",
+      list: "poolRemoves",
+      fields: ["protocolId", "poolAddress"],
+      stage: "removed",
+      subject: "pool"
+    },
+    {
+      caller: "AdminVault",
+      logId: 103,
+      entity: "FeeProposal",
+      list: "feeProposals",
+      fields: ["recipient", "minBasis", "maxBasis"],
+      stage: "proposed",
+      subject: "fee config"
+    },
+    {
+      caller: "AdminVault",
+      logId: 203,
+      entity: "FeeGrant",
+      list: "feeGrants",
+      fields: ["recipient", "minBasis", "maxBasis"],
+      stage: "executed",
+      subject: "fee config"
+    },
+    {
+      caller: "AdminVault",
+      logId: 303,
+      entity: "FeeCancel",
+      list: "feeCancels",
+      fields: ["recipient", "minBasis", "maxBasis"],
+      stage: "cancelled",
+      subject: "fee config"
+    },
+    {
+      caller: "AdminVault",
+      logId: 104,
+      entity: "RoleProposalFromLogger",
+      list: "roleProposalFromLoggers",
+      fields: ["role", "roleName", "account"],
+      stage: "proposed",
+      subject: "role"
+    },
+    {
+      caller: "AdminVault",
+      logId: 204,
+      entity: "RoleGrantFromLogger",
+      list: "roleGrantFromLoggers",
+      fields: ["role", "roleName", "account"],
+      stage: "executed",
+      subject: "role"
+    },
+    {
+      caller: "AdminVault",
+      logId: 304,
+      entity: "RoleCancelFromLogger",
+      list: "roleCancelFromLoggers",
+      fields: ["role", "roleName", "account"],
+      stage: "cancelled",
+      subject: "role"
+    },
+    {
+      caller: "AdminVault",
+      logId: 404,
+      entity: "RoleRevokeFromLogger",
+      list: "roleRevokeFromLoggers",
+      fields: ["role", "roleName", "account"],
+      stage: "revoked",
+      subject: "role"
+    },
+    {
+      caller: "AdminVault",
+      logId: 205,
+      entity: "GenericConfigSet",
+      list: "genericConfigSets",
+      fields: ["protocolName", "actionType", "configAddress"],
+      stage: "set",
+      subject: "protocol config"
+    },
+    {
+      caller: "AdminVault",
+      logId: 400,
+      entity: "DelayChange",
+      list: "delayChanges",
+      fields: ["oldDelay", "newDelay"],
+      stage: "changed",
+      subject: "delay"
+    },
+    {
+      caller: "TokenRegistry",
+      logId: 106,
+      entity: "TokenProposal",
+      list: "tokenProposals",
+      fields: ["token"],
+      stage: "proposed",
+      subject: "token"
+    },
+    {
+      caller: "TokenRegistry",
+      logId: 206,
+      entity: "TokenGrant",
+      list: "tokenGrants",
+      fields: ["token"],
+      stage: "executed",
+      subject: "token"
+    },
+    {
+      caller: "TokenRegistry",
+      logId: 306,
+      entity: "TokenCancel",
+      list: "tokenCancels",
+      fields: ["token"],
+      stage: "cancelled",
+      subject: "token"
+    },
+    {
+      caller: "TokenRegistry",
+      logId: 406,
+      entity: "TokenRevoke",
+      list: "tokenRevokes",
+      fields: ["token"],
+      stage: "revoked",
+      subject: "token"
+    }
+  ]
+};
+
+// src/core/watch.ts
+function loadWatchTable(json) {
+  const parsed = contractWatchData.safeParse(json);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`);
+    throw new Error(
+      `data/contract-watch.json is not a valid contract-watch.v1: ${issues.join("; ")}`
+    );
+  }
+  return parsed.data;
+}
+var WATCH_TABLE = loadWatchTable(contract_watch_default);
+function readWatchState(text2) {
+  if (text2 === void 0) {
+    return { ok: true, state: { schema: "contract-watch-state.v1", chains: {} } };
+  }
+  let json;
+  try {
+    json = JSON.parse(text2);
+  } catch {
+    return { ok: false, problem: "not JSON" };
+  }
+  const parsed = contractWatchStateV1.safeParse(json);
+  return parsed.success ? { ok: true, state: parsed.data } : { ok: false, problem: "not contract-watch-state.v1" };
+}
+var cursorOf = (state, chain) => state.chains[chain.id]?.block;
+var CURL_START = "curl -s -m 60 -X POST";
+function shellQuote(value) {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+function curlLine(request2) {
+  return [
+    CURL_START,
+    shellQuote(request2.url),
+    ...request2.headers.map((header) => `-H ${shellQuote(header)}`),
+    `--data-binary ${shellQuote(request2.body)}`,
+    `-o ${shellQuote(request2.file)}`
+  ].join(" ");
+}
+function fileIn(folder, name) {
+  return folder.endsWith("/") ? `${folder}${name}` : `${folder}/${name}`;
+}
+var subgraphFile = (folder, chain) => fileIn(folder, `${chain.id}-subgraph.json`);
+function request(chain, source, parts) {
+  return { chain: chain.id, source, ...parts, curl: curlLine(parts) };
+}
+var RAW_LIST = "adminVaultEventRaws";
+var RAW_FIELDS = ["logId", "caller", "blockNumber", "blockTimestamp", "txHash"];
+function whereClause(table, cursor, nowSeconds) {
+  const callers = table.callers.map((caller) => `"${caller.address}"`).join(", ");
+  const after = cursor === void 0 ? `blockTimestamp_gt: "${String(nowSeconds - table.firstRunWindowSeconds)}"` : `blockNumber_gt: "${String(cursor)}"`;
+  return `where: {caller_in: [${callers}], ${after}}`;
+}
+function listQuery(table, list, fields, where) {
+  const args = `first: ${String(table.pageSize)}, orderBy: blockNumber, orderDirection: asc, ${where}`;
+  return `${list}(${args}) { ${["id", ...fields].join(" ")} }`;
+}
+function subgraphQuery(table, cursor, nowSeconds) {
+  const where = whereClause(table, cursor, nowSeconds);
+  const lists = [
+    listQuery(table, RAW_LIST, RAW_FIELDS, where),
+    ...table.events.map((row) => listQuery(table, row.list, row.fields, where))
+  ];
+  return `{ _meta { block { number timestamp } hasIndexingErrors } ${lists.join(" ")} }`;
+}
+function planSubgraph(table, state, folder, now) {
+  const nowSeconds = Math.floor(Date.parse(now) / 1e3);
+  const requests = table.chains.map(
+    (chain) => request(chain, "subgraph", {
+      file: subgraphFile(folder, chain),
+      url: `${table.gateway}${chain.subgraphId}`,
+      headers: ["Content-Type: application/json", `Authorization: Bearer ${table.graphApiKey}`],
+      body: JSON.stringify({ query: subgraphQuery(table, cursorOf(state, chain), nowSeconds) })
+    })
+  );
+  const firstRun = table.chains.filter((chain) => cursorOf(state, chain) === void 0).map((chain) => chain.id);
+  return { firstRun, requests };
+}
+function readSubgraphAnswer(text2) {
+  if (text2 === void 0) {
+    return { ok: false, code: "SUBGRAPH_MISSING" };
+  }
+  let json;
+  try {
+    json = JSON.parse(text2);
+  } catch {
+    return { ok: false, code: "SUBGRAPH_NOT_JSON" };
+  }
+  const top = isObject6(json) ? json : {};
+  const data = subgraphAnswerData.safeParse(top.data);
+  if (top.errors !== void 0 || !data.success || !timesAreDates(data.data)) {
+    return { ok: false, code: "SUBGRAPH_ERRORS" };
+  }
+  const answer = {
+    head: data.data._meta.block.number,
+    headTimestamp: data.data._meta.block.timestamp,
+    hasIndexingErrors: data.data._meta.hasIndexingErrors,
+    raws: data.data.adminVaultEventRaws,
+    data: data.data
+  };
+  return { ok: true, answer };
+}
+var isObject6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function isoOfSeconds(seconds) {
+  const date = new Date(seconds * 1e3);
+  return Number.isNaN(date.getTime()) ? void 0 : date.toISOString().replace(".000Z", "Z");
+}
+function timesAreDates(data) {
+  const seconds = [
+    data._meta.block.timestamp,
+    ...data.adminVaultEventRaws.map((row) => Number(row.blockTimestamp))
+  ];
+  return seconds.every((s) => isoOfSeconds(s) !== void 0);
+}
+function rangeOf(chain, cursor, head) {
+  const safeHead = safeHeadOf(chain, head);
+  const from = cursor === void 0 ? safeHead - chain.lookbackBlocks + 1 : cursor + 1;
+  return { from, to: Math.min(safeHead, from + chain.maxBlocksPerRun - 1) };
+}
+var safeHeadOf = (chain, head) => head - chain.confirmations;
+var isEmpty = (range) => range.to < range.from;
+function chunksOf(range, size) {
+  const chunks = [];
+  for (let from = range.from; from <= range.to; from += size) {
+    chunks.push({ from, to: Math.min(range.to, from + size - 1) });
+  }
+  return chunks;
+}
+var toHex = (block) => `0x${block.toString(16)}`;
+function logRequest(table, chain, provider, chunk, folder) {
+  const filter = {
+    address: table.logger,
+    topics: [table.topic0],
+    fromBlock: toHex(chunk.from),
+    toBlock: toHex(chunk.to)
+  };
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [filter] });
+  const name = `${chain.id}-${provider.id}-${String(chunk.from)}-${String(chunk.to)}.json`;
+  const parts = {
+    file: fileIn(folder, name),
+    url: provider.url,
+    headers: ["Content-Type: application/json"],
+    body
+  };
+  return { ...request(chain, provider.id, parts), from: chunk.from, to: chunk.to };
+}
+function logRequestsOf(table, chain, range, folder) {
+  return chain.providers.flatMap(
+    (provider) => chunksOf(range, provider.maxBlocks).map(
+      (chunk) => logRequest(table, chain, provider, chunk, folder)
+    )
+  );
+}
+function planChain(table, state, folder, chain, subgraphText) {
+  const read = readSubgraphAnswer(subgraphText);
+  if (!read.ok) {
+    return {
+      chain,
+      range: null,
+      skipped: read.code,
+      answer: null,
+      requests: [],
+      catchingUp: false
+    };
+  }
+  const { answer } = read;
+  const capped = rangeOf(chain, cursorOf(state, chain), answer.head);
+  if (answer.head < chain.confirmations || capped.from < 0) {
+    return {
+      chain,
+      range: null,
+      skipped: "SUBGRAPH_ERRORS",
+      answer,
+      requests: [],
+      catchingUp: false
+    };
+  }
+  const range = rangeBeforeFullPage(table, answer, capped);
+  const stop = (skipped) => ({
+    chain,
+    range: range ?? capped,
+    skipped,
+    answer,
+    requests: [],
+    catchingUp: false
+  });
+  if (answer.hasIndexingErrors) {
+    return stop("SUBGRAPH_INDEXING_ERRORS");
+  }
+  if (range === void 0) {
+    return stop("SUBGRAPH_PAGE_FULL");
+  }
+  if (isEmpty(range)) {
+    return stop("NOTHING_NEW");
+  }
+  return {
+    chain,
+    range,
+    skipped: null,
+    answer,
+    requests: logRequestsOf(table, chain, range, folder),
+    catchingUp: range.to < safeHeadOf(chain, answer.head)
+  };
+}
+function rangeBeforeFullPage(table, answer, range) {
+  const last = answer.raws[answer.raws.length - 1];
+  if (answer.raws.length < table.pageSize || last === void 0) {
+    return range;
+  }
+  const lastBlock = Number(last.blockNumber);
+  if (lastBlock > range.to) {
+    return range;
+  }
+  return lastBlock - 1 >= range.from ? { from: range.from, to: lastBlock - 1 } : void 0;
+}
+function planLogs(table, state, folder, subgraphTexts) {
+  return table.chains.map(
+    (chain) => planChain(table, state, folder, chain, subgraphTexts[chain.id])
+  );
+}
+var keyOf2 = (parts) => [
+  parts.txHash.toLowerCase(),
+  parts.logIndex,
+  parts.caller.toLowerCase(),
+  parts.logId,
+  parts.block
+].join("|");
+function logIndexOfId(id) {
+  const last = id.slice(-8);
+  const bigEndian = [6, 4, 2, 0].map((at2) => last.slice(at2, at2 + 2)).join("");
+  return Number.parseInt(bigEndian, 16) | 0;
+}
+var subgraphKey = (row) => keyOf2({
+  txHash: row.txHash,
+  logIndex: BigInt(logIndexOfId(row.id)),
+  caller: row.caller,
+  logId: BigInt(row.logId),
+  block: BigInt(row.blockNumber)
+});
+var inRange = (row, range) => {
+  const block = Number(row.blockNumber);
+  return block >= range.from && block <= range.to;
+};
+function dataWord(data, index) {
+  const word = data.slice(2 + index * 64, 2 + (index + 1) * 64);
+  return word.length === 64 ? word : void 0;
+}
+function providerLogKey(table, log, chunk) {
+  const parsed = rpcLog.safeParse(log);
+  if (!parsed.success) {
+    return { problem: "a log is not readable" };
+  }
+  const { blockNumber, transactionHash, logIndex, data, removed } = parsed.data;
+  const block = BigInt(blockNumber);
+  if (removed === true) {
+    return { problem: `the log ${transactionHash} is marked removed` };
+  }
+  if (block < BigInt(chunk.from) || block > BigInt(chunk.to)) {
+    return { problem: `the log ${transactionHash} is outside the blocks asked for` };
+  }
+  const callerWord = dataWord(data, 0);
+  const logIdWord = dataWord(data, 1);
+  if (callerWord === void 0 || logIdWord === void 0) {
+    return { problem: `the log ${transactionHash} has no caller and logId` };
+  }
+  const caller = `0x${callerWord.slice(24)}`.toLowerCase();
+  if (callerNameOf(table, caller) === void 0) {
+    return { ignored: true };
+  }
+  const logId = BigInt(`0x${logIdWord}`);
+  return {
+    key: keyOf2({ txHash: transactionHash, logIndex: BigInt(logIndex), caller, logId, block })
+  };
+}
+var callerNameOf = (table, address) => table.callers.find((caller) => caller.address === address.toLowerCase())?.name;
+var SUBGRAPH_MESSAGES = {
+  SUBGRAPH_MISSING: "no saved subgraph answer",
+  SUBGRAPH_NOT_JSON: "the saved subgraph answer is not JSON",
+  SUBGRAPH_ERRORS: "the subgraph answered errors, no _meta, no head time, a head below the safety margin, or a value it cannot read",
+  SUBGRAPH_INDEXING_ERRORS: "the subgraph reports indexing errors",
+  SUBGRAPH_PAGE_FULL: "the subgraph answered a full page; more events may follow"
+};
+function readProvider(table, provider, requests, rpcTexts) {
+  const keys = [];
+  const reasons = [];
+  for (const chunk of requests.filter((r) => r.source === provider.id)) {
+    const read = readChunk(table, chunk, rpcTexts[chunk.file]);
+    if ("keys" in read) {
+      keys.push(...read.keys);
+    } else {
+      reasons.push({ code: read.code, source: provider.id, message: read.message });
+    }
+  }
+  return reasons.length === 0 ? { ok: true, keys } : { ok: false, reasons };
+}
+function readChunk(table, chunk, text2) {
+  const blocks = `blocks ${String(chunk.from)}-${String(chunk.to)}`;
+  const failed2 = (why) => ({
+    code: "PROVIDER_FAILED",
+    message: `${blocks}: ${why}`
+  });
+  if (text2 === void 0) {
+    return { code: "PROVIDER_MISSING", message: `${blocks}: no saved answer` };
+  }
+  let json;
+  try {
+    json = JSON.parse(text2);
+  } catch {
+    return failed2("the answer is not JSON");
+  }
+  const top = isObject6(json) ? json : {};
+  if (top.error !== void 0) {
+    return failed2("the provider answered an error");
+  }
+  if (!Array.isArray(top.result)) {
+    return failed2("the answer has no result list");
+  }
+  const keys = [];
+  for (const log of top.result) {
+    const read = providerLogKey(table, log, chunk);
+    if ("problem" in read) {
+      return failed2(read.problem);
+    }
+    if ("key" in read) {
+      keys.push(read.key);
+    }
+  }
+  return { keys };
+}
+function keyDifference(subgraph, provider) {
+  const counts = /* @__PURE__ */ new Map();
+  subgraph.forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1));
+  provider.forEach((key) => counts.set(key, (counts.get(key) ?? 0) - 1));
+  let onlySubgraph = 0;
+  let onlyProvider = 0;
+  for (const n of counts.values()) {
+    if (n > 0) {
+      onlySubgraph += n;
+    } else {
+      onlyProvider -= n;
+    }
+  }
+  return { onlySubgraph, onlyProvider };
+}
+function providerReasons(table, plan, rows, rpcTexts) {
+  const subgraphKeys = rows.map(subgraphKey);
+  return plan.chain.providers.flatMap((provider) => {
+    const read = readProvider(table, provider, plan.requests, rpcTexts);
+    if (!read.ok) {
+      return read.reasons;
+    }
+    const { onlySubgraph, onlyProvider } = keyDifference(subgraphKeys, read.keys);
+    if (onlySubgraph === 0 && onlyProvider === 0) {
+      return [];
+    }
+    const message = `the subgraph and ${provider.id} disagree: ${String(onlySubgraph)} only in the subgraph, ${String(onlyProvider)} only in ${provider.id}`;
+    return [{ code: "SOURCES_DISAGREE", source: provider.id, message }];
+  });
+}
+function headBehindReasons(table, answer, now) {
+  const hours = (Date.parse(now) / 1e3 - answer.headTimestamp) / 3600;
+  if (hours <= table.staleHours) {
+    return [];
+  }
+  const headTime = isoOfSeconds(answer.headTimestamp) ?? String(answer.headTimestamp);
+  const message = `the subgraph's head block ${String(answer.head)} is from ${headTime}, more than ${String(table.staleHours)} hours before --now: it is behind`;
+  return [{ code: "SUBGRAPH_BEHIND", source: "subgraph", message }];
+}
+function nothingNewReasons(table, state, chain, now) {
+  const movedAt = state.chains[chain.id]?.movedAt;
+  if (movedAt === void 0) {
+    return [];
+  }
+  const hours = (Date.parse(now) - Date.parse(movedAt)) / 36e5;
+  if (hours <= table.staleHours) {
+    return [];
+  }
+  const message = `the cursor has not moved since ${movedAt} and the subgraph has nothing new: it is behind`;
+  return [{ code: "SUBGRAPH_BEHIND", source: "subgraph", message }];
+}
+function changeOf(table, chain, answer, row) {
+  const caller = callerNameOf(table, row.caller) ?? row.caller.toLowerCase();
+  const logId = Number(row.logId);
+  const event = table.events.find((e) => e.caller === caller && e.logId === logId);
+  const entity = event === void 0 ? void 0 : entityOf(answer, event, row.id);
+  const base = {
+    chain: chain.id,
+    block: Number(row.blockNumber),
+    // The reader refused an answer with a row time that is no date, so this is never the fallback.
+    at: isoOfSeconds(Number(row.blockTimestamp)) ?? row.blockTimestamp,
+    txHash: row.txHash.toLowerCase(),
+    logIndex: logIndexOfId(row.id),
+    caller,
+    logId
+  };
+  if (event === void 0 || entity === void 0) {
+    return { ...base, known: false, entity: null, stage: null, subject: null, fields: {} };
+  }
+  const fields = Object.fromEntries(
+    event.fields.flatMap((field) => {
+      const value = entity[field];
+      return isPlainValue(value) ? [[field, String(value)]] : [];
+    })
+  );
+  return {
+    ...base,
+    known: true,
+    entity: event.entity,
+    stage: event.stage,
+    subject: event.subject,
+    fields
+  };
+}
+var isPlainValue = (value) => typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+function entityOf(answer, event, id) {
+  const list = answer.data[event.list];
+  if (!Array.isArray(list)) {
+    return void 0;
+  }
+  const wanted = id.toLowerCase();
+  for (const item of list) {
+    const parsed = subgraphEntityRow.safeParse(item);
+    if (parsed.success && parsed.data.id.toLowerCase() === wanted) {
+      return parsed.data;
+    }
+  }
+  return void 0;
+}
+function entityProblems(table, answer, row) {
+  const caller = callerNameOf(table, row.caller) ?? row.caller.toLowerCase();
+  const logId = Number(row.logId);
+  const event = table.events.find((e) => e.caller === caller && e.logId === logId);
+  if (event === void 0) {
+    return [];
+  }
+  if (!Array.isArray(answer.data[event.list])) {
+    return [`the subgraph answer has no list ${event.list}`];
+  }
+  const entity = entityOf(answer, event, row.id);
+  if (entity === void 0) {
+    return [];
+  }
+  return event.fields.filter((field) => entity[field] === void 0 || entity[field] === null).map((field) => `the subgraph entity ${row.id} in ${event.list} has no ${field}`);
+}
+var byBlockThenIndex = (a, b) => a.block - b.block || a.logIndex - b.logIndex;
+function checkChain(table, state, plan, now, rpcTexts) {
+  const cursor = cursorOf(state, plan.chain) ?? null;
+  const verdict2 = (status, reasons2, moved = cursor) => ({
+    chain: plan.chain.id,
+    status,
+    from: plan.range?.from ?? null,
+    to: plan.range?.to ?? null,
+    cursor: moved,
+    catchingUp: status === "verified" && plan.catchingUp,
+    reasons: reasons2
+  });
+  const notVerified = (reasons2) => ({
+    verdict: verdict2("could-not-verify", reasons2),
+    changes: []
+  });
+  if (plan.answer === null || plan.skipped !== null && plan.skipped !== "NOTHING_NEW") {
+    const code = plan.skipped === null || plan.skipped === "NOTHING_NEW" ? "SUBGRAPH_MISSING" : plan.skipped;
+    return notVerified([{ code, source: "subgraph", message: SUBGRAPH_MESSAGES[code] }]);
+  }
+  const behind = headBehindReasons(table, plan.answer, now);
+  if (behind.length > 0) {
+    return notVerified(behind);
+  }
+  if (plan.skipped === "NOTHING_NEW" || plan.range === null) {
+    const reasons2 = nothingNewReasons(table, state, plan.chain, now);
+    return reasons2.length === 0 ? { verdict: verdict2("nothing-new", []), changes: [] } : notVerified(reasons2);
+  }
+  const { answer, range } = plan;
+  const rows = answer.raws.filter((row) => inRange(row, range));
+  const reasons = providerReasons(table, plan, rows, rpcTexts);
+  if (reasons.length > 0) {
+    return notVerified(reasons);
+  }
+  const problems = rows.flatMap((row) => entityProblems(table, answer, row));
+  if (problems.length > 0) {
+    return notVerified(
+      problems.map((message) => ({ code: "SUBGRAPH_ERRORS", source: "subgraph", message }))
+    );
+  }
+  const changes = rows.map((row) => changeOf(table, plan.chain, answer, row)).sort(byBlockThenIndex);
+  return { verdict: verdict2("verified", [], range.to), changes };
+}
+function digestPart(chain, verdict2, changes) {
+  if (verdict2.status === "could-not-verify") {
+    return `${chain.name}: could not verify`;
+  }
+  const groups = changeGroups(changes);
+  if (verdict2.catchingUp) {
+    groups.push("catching up");
+  }
+  return groups.length === 0 ? void 0 : `${chain.name}: ${groups.join(", ")}`;
+}
+function changeGroups(changes) {
+  const counts = /* @__PURE__ */ new Map();
+  let unknown = 0;
+  for (const change of changes) {
+    if (!change.known) {
+      unknown += 1;
+      continue;
+    }
+    const kind = `${String(change.stage)} ${String(change.subject)}`;
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const groups = [...counts].map(([kind, n]) => `${String(n)} ${kind}`);
+  if (unknown > 0) {
+    groups.push(`${String(unknown)} unknown`);
+  }
+  return groups;
+}
+function digestLine(table, verdicts, changes) {
+  const parts = verdicts.flatMap((verdict2) => {
+    const chain = table.chains.find((c) => c.id === verdict2.chain);
+    const ofChain = changes.filter((c) => c.chain === verdict2.chain);
+    const part = chain === void 0 ? void 0 : digestPart(chain, verdict2, ofChain);
+    return part === void 0 ? [] : [part];
+  });
+  return parts.length === 0 ? null : `Brava contract watch: ${parts.join("; ")}.`;
+}
+function chainLine(verdict2, changes) {
+  if (verdict2.status === "could-not-verify") {
+    const codes = [...new Set(verdict2.reasons.map((r) => r.code))];
+    return `${verdict2.chain}: could not verify (${codes.join(", ")})`;
+  }
+  if (verdict2.status === "verified") {
+    const n = changes.filter((c) => c.chain === verdict2.chain).length;
+    const line = `${verdict2.chain} blocks ${String(verdict2.from)}-${String(verdict2.to)}: ${String(n)} new`;
+    return verdict2.catchingUp ? `${line}, catching up` : line;
+  }
+  return void 0;
+}
+function changeLine(change) {
+  const what = change.known ? String(change.entity) : "unknown";
+  const fields = Object.entries(change.fields).map(([field, value]) => `${field}=${value}`);
+  const head = `- ${change.chain} block ${String(change.block)} tx ${change.txHash} log ${String(change.logIndex)}:`;
+  return [head, change.caller, String(change.logId), what, ...fields].join(" ");
+}
+function feedbackMessage(asOf, verdicts, changes) {
+  const head = [
+    `[treasury:contract-watcher] Brava contract watch, ${asOf}.`,
+    ...verdicts.flatMap((verdict2) => chainLine(verdict2, changes) ?? [])
+  ];
+  const lines = changes.map(changeLine);
+  const full = [...head, ...lines].join("\n");
+  if (full.length <= WATCH_FEEDBACK_MAX_CHARS) {
+    return full;
+  }
+  for (let kept = lines.length - 1; kept >= 0; kept -= 1) {
+    const text2 = [
+      ...head,
+      ...lines.slice(0, kept),
+      `- and ${String(lines.length - kept)} more`
+    ].join("\n");
+    if (text2.length <= WATCH_FEEDBACK_MAX_CHARS) {
+      return text2;
+    }
+  }
+  return head.join("\n").slice(0, WATCH_FEEDBACK_MAX_CHARS);
+}
+var isMoved = (verdict2) => verdict2.status === "verified" && verdict2.cursor !== null;
+function movedState(state, verdicts, now) {
+  const moved = verdicts.filter(isMoved);
+  if (moved.length === 0) {
+    return null;
+  }
+  const chains = { ...state.chains };
+  for (const verdict2 of moved) {
+    chains[verdict2.chain] = { block: verdict2.cursor, movedAt: now };
+  }
+  return { schema: "contract-watch-state.v1", chains };
+}
+function checkWatch(table, state, plans, now, rpcTexts) {
+  const checked = plans.map((plan) => checkChain(table, state, plan, now, rpcTexts));
+  const chains = checked.map((c) => c.verdict);
+  const changes = checked.flatMap((c) => c.changes);
+  const line = digestLine(table, chains, changes);
+  return {
+    chains,
+    changes,
+    unknownCount: changes.filter((c) => !c.known).length,
+    digestLine: line,
+    feedback: line === null ? null : { category: "other", message: feedbackMessage(now, chains, changes) },
+    newState: movedState(state, chains, now)
+  };
+}
+
+// src/use-cases/shared/watch-files.ts
+function readSavedAnswer2(reader, path3) {
+  try {
+    return reader.readText(path3);
+  } catch {
+    return void 0;
+  }
+}
+function readSubgraphTexts(reader, folder) {
+  return Object.fromEntries(
+    WATCH_TABLE.chains.map((chain) => [
+      chain.id,
+      readSavedAnswer2(reader, subgraphFile(folder, chain))
+    ])
+  );
+}
+function readStateFile(reader, path3, label) {
+  let text2;
+  try {
+    text2 = reader.readText(path3);
+  } catch {
+    return { ok: false, error: invalidState(label, path3, "not readable") };
+  }
+  const read = readWatchState(text2);
+  return read.ok ? read : { ok: false, error: invalidState(label, path3, read.problem) };
+}
+var invalidState = (label, path3, problem) => makeError("INVALID_INPUT", {
+  message: `${label} could not read the state file ${path3}: ${problem}.`,
+  missing: ["--state"],
+  next: "fix the state file, or delete it: with no state file each chain starts again from a first run (about one day back)"
+});
+
+// src/use-cases/watch-check.ts
+function runWatchCheck(request2, deps) {
+  const checked = checkInput("watch-check", watchCheckInput, request2);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { state: statePath, in: folder, now } = checked.input;
+  const state = readStateFile(deps.reader, statePath, "watch-check");
+  if (!state.ok) {
+    return state.error;
+  }
+  const subgraphTexts = readSubgraphTexts(deps.reader, folder);
+  if (Object.values(subgraphTexts).every((text2) => text2 === void 0)) {
+    return makeError("MISSING_INPUT", {
+      message: `watch-check found none of the subgraph answers in ${folder}.`,
+      missing: ["--in"],
+      next: "run watch plan with the same --state and --in, run each of its curl lines, then watch logs and its curl lines, then watch check again"
+    });
+  }
+  const plans = planLogs(WATCH_TABLE, state.state, folder, subgraphTexts);
+  const rpcTexts = Object.fromEntries(
+    plans.flatMap((plan) => plan.requests).map((r) => [r.file, readSavedAnswer2(deps.reader, r.file)])
+  );
+  const verdict2 = checkWatch(WATCH_TABLE, state.state, plans, now, rpcTexts);
+  const answer = checkOutput("watch-check", watchCheckOutput, {
+    schema: "watch-check.output.v1",
+    ok: true,
+    asOf: now,
+    chains: verdict2.chains,
+    changes: verdict2.changes,
+    unknownCount: verdict2.unknownCount,
+    digestLine: verdict2.digestLine,
+    feedback: verdict2.feedback,
+    state: verdict2.newState === null ? null : statePath
+  });
+  if (answer.ok === false || verdict2.newState === null) {
+    return answer;
+  }
+  try {
+    deps.writer.writeText(statePath, jsonText(verdict2.newState));
+  } catch {
+    return makeError("INVALID_INPUT", {
+      message: `watch-check could not write the state file ${statePath}.`,
+      missing: ["--state"],
+      next: "pass --state a path in a folder that exists and can be written, then run watch check again"
+    });
+  }
+  return answer;
+}
+
+// src/use-cases/watch-logs.ts
+function runWatchLogs(request2, deps) {
+  const checked = checkInput("watch-logs", watchLogsInput, request2);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { state: statePath, in: folder } = checked.input;
+  const state = readStateFile(deps.reader, statePath, "watch-logs");
+  if (!state.ok) {
+    return state.error;
+  }
+  const subgraphTexts = readSubgraphTexts(deps.reader, folder);
+  const plans = planLogs(WATCH_TABLE, state.state, folder, subgraphTexts);
+  return checkOutput("watch-logs", watchLogsOutput, {
+    schema: "watch-logs.output.v1",
+    ok: true,
+    ranges: plans.map((plan) => ({
+      chain: plan.chain.id,
+      from: plan.range?.from ?? null,
+      to: plan.range?.to ?? null,
+      skipped: plan.skipped
+    })),
+    requests: plans.flatMap((plan) => plan.requests)
+  });
+}
+
+// src/use-cases/watch-plan.ts
+function runWatchPlan(request2, deps) {
+  const checked = checkInput("watch-plan", watchPlanInput, request2);
+  if (!checked.ok) {
+    return checked.error;
+  }
+  const { state: statePath, in: folder, now } = checked.input;
+  const state = readStateFile(deps.reader, statePath, "watch-plan");
+  if (!state.ok) {
+    return state.error;
+  }
+  const plan = planSubgraph(WATCH_TABLE, state.state, folder, now);
+  return checkOutput("watch-plan", watchPlanOutput, {
+    schema: "watch-plan.output.v1",
+    ok: true,
+    firstRun: plan.firstRun,
+    requests: plan.requests.map((r) => ({ ...r, source: "subgraph" }))
+  });
+}
+
 // src/use-cases/index.ts
 var USE_CASES = {
   doctor: runDoctor,
@@ -15535,7 +16743,10 @@ var USE_CASES = {
   "verify-change": runVerifyChange,
   "risk-preset": runRiskPreset,
   grade: runGrade,
-  migrate: runMigrate
+  migrate: runMigrate,
+  "watch-plan": runWatchPlan,
+  "watch-logs": runWatchLogs,
+  "watch-check": runWatchCheck
 };
 
 // src/adapters/cli/run.ts
@@ -15545,7 +16756,7 @@ function print(answer) {
 `, exitCode: answer.ok ? 0 : 1 };
 }
 function readFlags(label, args) {
-  const request = /* @__PURE__ */ Object.create(null);
+  const request2 = /* @__PURE__ */ Object.create(null);
   const invalid3 = (message, flag) => ({
     ok: false,
     error: makeError("INVALID_INPUT", {
@@ -15574,12 +16785,12 @@ function readFlags(label, args) {
       return invalid3(`${label} got ${flag} without a value.`, flag);
     }
     const field = fieldOfFlagName(flag.slice(2));
-    if (field === "schema" || Object.hasOwn(request, field)) {
+    if (field === "schema" || Object.hasOwn(request2, field)) {
       return invalid3(`${label} got ${flag} more than once or as a reserved name.`, flag);
     }
-    request[field] = value;
+    request2[field] = value;
   }
-  return { ok: true, request };
+  return { ok: true, request: request2 };
 }
 function findCommand(words) {
   return COMMANDS.find(
@@ -15617,7 +16828,7 @@ function run(argv, deps) {
   if (!flags.ok) {
     return print(flags.error);
   }
-  const request = {
+  const request2 = {
     schema: `${command.id}.input.v${String(versionOf(command))}`,
     ...flags.request
   };
@@ -15630,7 +16841,7 @@ function run(argv, deps) {
       })
     );
   }
-  return print(useCase(request, deps));
+  return print(useCase(request2, deps));
 }
 
 // src/adapters/cli/main.ts

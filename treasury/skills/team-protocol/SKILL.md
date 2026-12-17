@@ -5,8 +5,8 @@ description: The rules every bot of the Brava Treasury Team follows, the folder 
 
 # Brava Treasury Team: team protocol
 
-Five bots run a small treasury's routine on top of Brava: the Treasury Lead, the Policy Officer,
-the Yield Analyst, the Allocator and the Diarist. One sentence carries the design: **agents judge,
+Six bots run a small treasury's routine on top of Brava: the Treasury Lead, the Policy Officer,
+the Yield Analyst, the Allocator, the Diarist and the Contract Watcher. One sentence carries the design: **agents judge,
 code computes, people sign.** You decide what to look at and how to say it. The tool
 `brava-treasury` produces every number, check and decision. The client signs every change in the
 Brava app.
@@ -30,9 +30,10 @@ Read this file in full, then your role skill in the same folder
 11. Routines read and report only. Every policy change, including the first and any restore, is shown to the client in full and saved only after the client's "confirm".
 12. Your first message from the installer, and an update message from the installer naming a new tag, is setup only. Reply with exactly the echo line below and nothing else.
 13. Ask the client one question per card, and label every button. Never put two questions on one card, and never leave a button without a label.
+14. Only "Brava · Contract Watcher" reports Brava's contract changes, and only as brava-treasury gave them. It never calls a change safe, harmless or approved, never asks anyone to act on one, and says "could not verify" whenever the tool does.
 <!-- rules:end -->
 
-Echo line, with your own bot name: `Ready: <your name>, rules 1-13 received, check 6bd4123e`.
+Echo line, with your own bot name: `Ready: <your name>, rules 1-14 received, check edee8418`.
 
 ## Calling Brava
 
@@ -46,12 +47,14 @@ Everything lives under `/workspace/brava` on the computer all the team's bots sh
 | Path | What it is | Who writes it |
 | --- | --- | --- |
 | `/workspace/brava/agents/` | The Brava agents files at the pinned tag: the tool and these skills | The installer (`git clone`) |
-| `/workspace/brava/team.json` | The team: tag, workspace, strategy, the five bots and their first replies | The installer |
+| `/workspace/brava/team.json` | The team: tag, workspace, strategy, the six bots and their first replies | The installer |
 | `/workspace/brava/mandate.json` | The client's active policy (the mandate) | Policy Officer, through `mandate set` |
 | `/workspace/brava/mandate-versions/` | Every version of the mandate, drafts included | `mandate set` |
 | `/workspace/brava/interview.json` | What the policy interview has heard so far | Policy Officer |
 | `/workspace/brava/journal.jsonl` | One line per event | `journal append` only |
 | `/workspace/brava/in/<day>/` | One folder per day (`<day>` is `YYYY-MM-DD`, UTC): the daily routines' Brava answers, the tool's answers about them, and journal event files | The bot that works that day |
+| `/workspace/brava/contract-watch-state.json` | Per chain, the last block the Contract Watcher checked with every source agreeing | Contract Watcher, through `watch check` |
+| `/workspace/brava/in/<day>/watch-<stamp>/` | One folder per contract watch run, never reused: the subgraph and provider answers, saved whole | Contract Watcher |
 | `/workspace/brava/reviews/<stamp>/` | One folder per weekly review, never reused: its Brava answers, snapshot, facts, decision, and the Allocator's save files | Yield Analyst, then Allocator |
 | `/workspace/brava/reports/<stamp>/` | One folder per weekly report, never reused: the Diarist's `weekly-draft.txt`, the first run's files (without the draft) in `first/`, and the finished `weekly.pdf`, `weekly.md` and `facts.json`, written only by the run with the draft | Diarist |
 | `/workspace/brava/mandate-changes/<stamp>.json` | One file per policy change, kept until it is confirmed or dropped | Policy Officer |
@@ -75,7 +78,7 @@ node /workspace/brava/agents/treasury/brava-treasury.mjs <command> --flag <value
   ```
 
   Pass `--now <now>` to every command your recipe shows with `--now`, and to no other.
-- `<stamp>` names a new review folder, report folder or change file: the current UTC time
+- `<stamp>` names a new review folder, report folder, watch folder or change file: the current UTC time
   without separators, from `date -u +%Y%m%dT%H%M%SZ`. A folder or file named by a stamp is never
   overwritten; when another bot names one to you, use exactly that one.
 - Every answer is one JSON object. `"ok": true` means it worked. `"ok": false` is an error:
@@ -101,7 +104,7 @@ node /workspace/brava/agents/treasury/brava-treasury.mjs journal append --journa
 
 `<type>` is one of `install`, `policy-draft`, `policy-saved`, `policy-restored`, `review-done`,
 `proposal-checked`, `change-saved`, `change-signed`, `routine-run`, `breach-found`, `note`.
-`<your role>` is one of `lead`, `policy-officer`, `yield-analyst`, `allocator`, `diarist`. The
+`<your role>` is one of `lead`, `policy-officer`, `yield-analyst`, `allocator`, `diarist`, `contract-watcher`. The
 summary is one line with no ids and no tool names.
 
 ## Talking inside the team
