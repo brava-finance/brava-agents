@@ -135,13 +135,15 @@ Each plugin adds the server at `https://mcp.brava.finance`. Sign in with OAuth t
 node brava-treasury.mjs doctor
 ```
 
-`doctor` prints the tool's version, the Node version and which of the routine's files are in the folder. The other commands are not built yet and answer `NOT_IMPLEMENTED`.
+`doctor` prints the tool's version, the Node version and which of the routine's files are in the folder. The other commands (`snapshot`, `mandate …`, `comply`, `decide`, `policy-check`, `grade`, `report …`, `journal append`, `team status`, `migrate`, `watch …` and more) are the team's routines: each bot runs them exactly as its skill says. Each prints one JSON object; an unknown command answers with the list of every command.
 
 The CLI is written and tested in Brava's private monorepo. The copy here is generated, never edited by hand: its header carries the SHA-256 of its body, and the **Treasury CLI check** workflow (`scripts/check-treasury.mjs`) fails when the two differ or `doctor` does not run. A workflow in the monorepo compares this copy with its own build.
 
 ## The treasury team
 
 [`treasury.md`](treasury.md) is the message a client pastes into Grok Bot to install the Brava Treasury Team: six bots that run a small treasury's weekly routine on top of Brava and report Brava's own on-chain admin changes (the Contract Watcher), with `brava-treasury` computing every number and the client signing every change in the Brava app. It clones this repository at a pinned tag (`treasury-v<version>`, named in the message) into `/workspace/brava/agents`. Each bot reads [`treasury/skills/team-protocol/SKILL.md`](treasury/skills/team-protocol/SKILL.md) and its own recipe in `treasury/skills/<role>/SKILL.md`. These skills live under `treasury/`, not `skills/`, so the plugins do not ship them.
+
+**Install or update.** Paste the whole message at <https://github.com/brava-finance/brava-agents/blob/main/treasury.md> into your main Grok Bot. `main` only changes when a new treasury version is published, so this link is always the newest version; the same message updates an earlier team ([treasury/UPDATE.md](treasury/UPDATE.md)). Every earlier version stays available as its tag: `https://github.com/brava-finance/brava-agents/blob/treasury-v<version>/treasury.md` (list them under **Tags** on GitHub).
 
 All of it is generated in the monorepo, like the CLI. [`treasury/manifest.json`](treasury/manifest.json) lists the SHA-256 of every generated file; the **Treasury CLI check** fails when a file differs from it or a skill is not listed.
 
